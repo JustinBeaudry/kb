@@ -429,7 +429,7 @@ func TestC3RealHTTPCLIAndMCP(t *testing.T) {
 		t.Helper()
 		assert.Error(t, err)
 		assert.Empty(t, out)
-		actions := map[string]string{"credential_unavailable": "Register this profile and origin using credential-set with the bearer on stdin.", "unauthorized": "Credential rejected or revoked; enroll and register a current client credential.", "forbidden": "This client lacks the requested scope or capability.", "budget": "The complete output cannot fit; increase the byte budget within the command limit.", "stale": "Repeat the original request without its continuation."}
+		actions := map[string]string{"credential_unavailable": "Sign this profile in with kb remote login, or register a bearer using credential-set with it on stdin.", "unauthorized": "Credential rejected or revoked; enroll and register a current client credential.", "forbidden": "This client lacks the requested scope or capability.", "budget": "The complete output cannot fit; increase the byte budget within the command limit.", "stale": "Repeat the original request without its continuation."}
 		expected, marshalErr := json.Marshal(struct {
 			Error struct {
 				Code   string `json:"code"`

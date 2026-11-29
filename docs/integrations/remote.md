@@ -14,6 +14,41 @@ an existing released binary is not necessarily built from this worktree. Replace
 values authorized for your client. Do not put real credentials in examples,
 shell history, command arguments, environment variables, or logs.
 
+## Sign in with OAuth
+
+The simplest way to give this command line access is to sign it in. Nothing
+secret is copied or pasted:
+
+```sh
+kb remote login --profile work --endpoint https://memory.example.com \
+  --scope "project:demo retrieval:read status:read memory:export"
+```
+
+`login` registers itself with kb, listens on a random `127.0.0.1` port for the
+browser's redirect, and prints an address. Open it in a browser. The page shows
+an approval code; on the kb host, the owner approves the grant with
+`kb-admin oauth-approve` and that code, and may narrow the projects,
+capabilities and lifetime. The page then returns to the command line, which
+prints `{"ok":true}`. The owner has 10 minutes to approve.
+
+The grant is bound to kb's HTTP API under `/v1`: it works for `orient`,
+`search`, `fetch`, `status`, `transfer export` and `transfer vault-sync`, and kb
+refuses it on `/mcp` and everywhere else. An OAuth grant never carries owner
+capabilities, so importing with `transfer apply` still needs an enrolled client. Its access token lasts an hour and is
+refreshed automatically before it expires, so a scheduled vault sync keeps
+working for the grant's whole lifetime. Refresh tokens rotate, and kb ends a
+grant whose refresh token is used twice, so only one `kb` process refreshes at
+a time (a lock under `~/.kb/remote-oauth/`). When the grant ends (it expired,
+the owner revoked it, or it was refused), the next command fails with
+`credential_unavailable`; run `login` again.
+
+The grant is stored in the OS-protected credential store under the separate
+service `com.beaudry.kb.remote.oauth`, for the same profile and origin. Signing
+in replaces a bearer registered with `credential-set`, and `credential-set`
+replaces a grant. `kb remote mcp` passes the bridge one access token at
+launch, which lasts at most an hour; for a long-lived MCP session, connect the
+client to `/mcp` with its own OAuth instead (see Remote MCP over HTTP below).
+
 ## Register a credential for one profile and origin
 
 The profile is explicit and must start with an alphanumeric character and

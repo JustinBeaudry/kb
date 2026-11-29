@@ -5,11 +5,13 @@ import type { CredentialStore } from "../capture/types";
 import { canonicalOrigin, HTTPMemoryGateway } from "../gateways/memory.gateway";
 import { renderRemoteFrame, type Applicability } from "../lib/remote-envelope";
 import { launchRemoteMCP } from "../services/remote-mcp.service";
-import { RemoteProfiles, type MemoryGateway, type RemoteError, type RemoteResult, type RetrievalInput } from "../services/remote.service";
+import { login, loopbackCallback, validScope, type LoginResult } from "../services/remote-login.service";
+import type { OAuthRecord } from "../gateways/remote-oauth";
+import { profileAccount, RemoteProfiles, type MemoryGateway, type RemoteError, type RemoteResult, type RetrievalInput } from "../services/remote.service";
 
 const actions: Record<RemoteError["code"], string> = {
   invalid_input: "Check the command arguments and explicit profile and origin.",
-  credential_unavailable: "Register this profile and origin using credential-set with the bearer on stdin.",
+  credential_unavailable: "Sign this profile in with kb remote login, or register a bearer using credential-set with it on stdin.",
   unauthorized: "Credential rejected or revoked; enroll and register a current client credential.",
   forbidden: "This client lacks the requested scope or capability.",
   stale: "Repeat the original request without its continuation.",
@@ -54,15 +56,30 @@ function outcome<T>(result: RemoteResult<T>): result is { ok: true; value: T } {
   if (!result.ok) { report(result.error, result.error.field ? `The server rejected request field ${result.error.field}.` : undefined); return false; }
   return true;
 }
+function defaults() {
+  const credentials = new RemoteCredentials();
+  return {
+    credentials,
+    gateway: (origin: string, token: string): MemoryGateway => new HTTPMemoryGateway(origin, token),
+    readCredential,
+    login: (endpoint: string, scope: string) => login(endpoint, scope, {
+      fetch: (input, init) => fetch(input, init), listen: loopbackCallback, now: Date.now,
+      show: (url) => process.stderr.write(`Open this address in a browser, then approve the grant on the kb host with kb-admin oauth-approve and the code the page shows:\n${url}\n`),
+    }),
+    saveGrant: (account: string, record: OAuthRecord) => credentials.setGrant(account, record),
+  };
+}
 export function createRemoteCommand(dependencies: {
   credentials: CredentialStore;
   gateway: (origin: string, token: string) => MemoryGateway;
   readCredential: () => Promise<string>;
-} = { credentials: new RemoteCredentials(), gateway: (origin, token) => new HTTPMemoryGateway(origin, token), readCredential }) {
+  login?: (endpoint: string, scope: string) => Promise<LoginResult>;
+  saveGrant?: (account: string, record: OAuthRecord) => Promise<{ ok: boolean }>;
+} = defaults()) {
   return defineCommand({
   meta: { name: "remote", description: "Explicit authenticated remote memory; never falls back to the local vault. Success prints the JSON byte length on one line, then the JSON. Errors print one JSON line on stderr." },
   args: {
-    action: { type: "positional", required: false, description: "Required: credential-set (64-hex bearer on stdin), orient, search, fetch, status, or mcp" },
+    action: { type: "positional", required: false, description: "Required: login (OAuth, approved on the host), credential-set (64-hex bearer on stdin), orient, search, fetch, status, or mcp" },
     profile: { type: "string", required: false, description: "Required: explicit profile name" },
     endpoint: { type: "string", required: false, description: "Required: registered HTTPS origin; HTTP only on 127.0.0.1 or [::1]" },
     project: { type: "string", description: "Project ID (required for orient/search and working fetch)" },
@@ -80,12 +97,13 @@ export function createRemoteCommand(dependencies: {
     start: { type: "string", description: "Fetch inclusive stored-artifact byte offset" },
     end: { type: "string", description: "Fetch exclusive stored-artifact byte offset" },
     continuation: { type: "string", description: "Opaque CLI continuation; repeat arguments and budget (fetch: omit --start)" },
+    scope: { type: "string", description: "login: requested grant, e.g. \"project:demo retrieval:read status:read\"; the owner may narrow it" },
   },
   async run({ args, rawArgs }) {
     try {
       const action = args.action;
-      const known = new Set(["_", "action", "profile", "endpoint", "project", "task", "session", "query", "entities", "applicability", "mode", "id", "locator", "budget", "depth", "visited", "start", "end", "continuation"]);
-      if (!action || !["credential-set", "orient", "search", "fetch", "status", "mcp"].includes(action)) throw usage("Give one action: credential-set, orient, search, fetch, status, or mcp.");
+      const known = new Set(["_", "action", "profile", "endpoint", "project", "task", "session", "query", "entities", "applicability", "mode", "id", "locator", "budget", "depth", "visited", "start", "end", "continuation", "scope"]);
+      if (!action || !["login", "credential-set", "orient", "search", "fetch", "status", "mcp"].includes(action)) throw usage("Give one action: login, credential-set, orient, search, fetch, status, or mcp.");
       if (!args.profile) throw usage("--profile is required.");
       if (!args.endpoint) throw usage("--endpoint is required.");
       if (args._.length !== 1) throw usage("Only the action is positional; pass the query with --query.");
@@ -109,6 +127,24 @@ export function createRemoteCommand(dependencies: {
         if (outcome(result)) process.exitCode = result.value;
         return;
       }
+      if (action === "login") {
+        if (Object.keys(args).some((key) => !["_", "action", "profile", "endpoint", "scope"].includes(key))) throw usage("login takes only --profile, --endpoint, and --scope.");
+        if (!args.scope || !validScope(args.scope)) throw usage("--scope is required: space-separated project:<id> entries and capabilities.");
+        const account = profileAccount(args.profile, args.endpoint);
+        if (!account || !dependencies.login || !dependencies.saveGrant) throw usage("--profile must be a valid profile name.");
+        const result = await dependencies.login(args.endpoint, args.scope);
+        if (!result.ok) {
+          const e = result.error.code;
+          if (e === "denied") report({ code: "forbidden" }, "The owner denied the grant.");
+          else if (e === "timed_out") report({ code: "unavailable" }, "No approval arrived within 10 minutes; run login again.");
+          else report({ code: e });
+          return;
+        }
+        if (!(await dependencies.saveGrant(account, result.value)).ok) { report({ code: "credential_unavailable" }); return; }
+        process.stdout.write(JSON.stringify({ ok: true }) + "\n");
+        return;
+      }
+      if (args.scope !== undefined) throw usage("--scope is only for login.");
       const profiles = new RemoteProfiles(dependencies.credentials);
       if (action === "credential-set") {
         if (Object.keys(args).some((key) => !["_", "action", "profile", "endpoint"].includes(key)) || args._.length !== 1) throw usage("credential-set takes only --profile and --endpoint; the bearer is read from stdin.");
