@@ -52,4 +52,4 @@ Status as of 2026-11-29. Items are in priority order within each tier. Linear tr
 ## Tier 2: recovery beyond one drill
 
 1. Off-device recovery custody and an independent backup provider, as decided in ADR 0002 (owner setup in 1Password and Cloudflare R2).
-2. Evidence for the 24-hour RPO from `backup_completed` lines after the next deploy, and for 30-day retention by checking that backup sets older than 30 days are still listed in the backup bucket once that much time has passed.
+2. Evidence for the 24-hour RPO from `backup_completed` lines. So far: backups completed on 2026-11-26 06:12, 11-27 02:11 and 11-27 22:12 UTC, 20 hours apart. kb was then closed for maintenance from 11-28 04:35 to 11-29 15:44, so the next backup reported an age of 41.5 hours; no writes were admitted during the closure, so the data at risk was the 6.4 hours before it. Keep collecting lines and for 30-day retention by checking that backup sets older than 30 days are still listed in the backup bucket once that much time has passed.
