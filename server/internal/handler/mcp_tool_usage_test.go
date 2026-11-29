@@ -49,6 +49,9 @@ func TestRemoteMCPCountsEachToolCallInTheAuditTrail(t *testing.T) {
 	mcpPost(e, toolCall("memory_search", `{"project_id":"demo","query":"deploy"}`), nil)
 	mcpPost(e, toolCall("memory_orient", `{"project_id":"secret","query":"x"}`), nil)
 	mcpPost(e, toolCall("memory_status", `{}`), nil)
+	// The fixture refuses evidence:read without recording a decision, as the
+	// real service does for a missing capability.
+	mcpPost(e, toolCall("memory_fetch", `{"artifact_id":"a","locator":"l","mode":"working","project_id":"demo","task_id":"t"}`), nil)
 	mcpPost(e, toolCall("memory_search", `{"project_id":"demo","unexpected":1}`), nil)
 	mcpPost(e, toolCall("not_a_tool", `{"project_id":"demo"}`), nil)
 	mcpPost(e, `[`+toolCall("memory_orient", `{"project_id":"secret"}`)+`,`+strings.Replace(toolCall("memory_search", `{"project_id":"demo"}`), `"id":7`, `"id":8`, 1)+`]`, nil)
@@ -58,11 +61,14 @@ func TestRemoteMCPCountsEachToolCallInTheAuditTrail(t *testing.T) {
 		// A project outside the grant is never written as given.
 		{{ClientID: "agent-a", ProjectID: domain.AccessOutsideGrant, Capability: "mcp:memory_orient", Allowed: false}},
 		{{ClientID: "agent-a", Capability: "mcp:memory_status", Allowed: true}},
+		{{ClientID: "agent-a", ProjectID: "demo", Capability: "mcp:memory_fetch", Allowed: false}},
 		// Invalid arguments: the call did not run.
 		{{ClientID: "agent-a", ProjectID: "demo", Capability: "mcp:memory_search", Allowed: false}},
 		// An unknown name is never written into the trail: that request
 		// recorded nothing at all, so it has no entry here.
 		// In a batch, one call's refusal does not mark its neighbor refused.
+		// Like every row, a tool counts once per request: the same tool
+		// twice in one batch is one decision, and denial wins.
 		{
 			{ClientID: "agent-a", ProjectID: domain.AccessOutsideGrant, Capability: "mcp:memory_orient", Allowed: false},
 			{ClientID: "agent-a", ProjectID: "demo", Capability: "mcp:memory_search", Allowed: true},

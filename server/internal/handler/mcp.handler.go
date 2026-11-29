@@ -303,8 +303,9 @@ var mcpToolNames = []string{"memory_orient", "memory_search", "memory_fetch", "m
 
 // countedCall runs one tool call and, for a known tool, reports it with the
 // project its arguments name, if any. A call counts as allowed only when its
-// arguments were valid and nothing it authorized was refused. Only project_id
-// is read here; the call itself validates every argument.
+// arguments were valid, nothing it authorized was refused and it did not
+// answer forbidden or unauthorized. Only project_id is read here; the call
+// itself validates every argument.
 func (s *MCPServer) countedCall(ctx context.Context, id json.RawMessage, name string, raw json.RawMessage) ([]byte, error) {
 	if s.toolCalled == nil || !slices.Contains(mcpToolNames, name) {
 		return s.call(ctx, id, name, raw)
@@ -318,8 +319,29 @@ func (s *MCPServer) countedCall(ctx context.Context, id json.RawMessage, name st
 		ProjectID string `json:"project_id"`
 	}
 	_ = json.Unmarshal(raw, &a)
-	s.toolCalled(ctx, name, a.ProjectID, err == nil && !denied)
+	s.toolCalled(ctx, name, a.ProjectID, err == nil && !denied && !refusedFrame(frame))
 	return frame, err
+}
+
+// refusedFrame reports whether a tool response is a forbidden or
+// unauthorized error. A service can refuse before it records any decision,
+// such as a missing capability, so the response itself is checked too.
+func refusedFrame(frame []byte) bool {
+	var response struct {
+		Result toolResult `json:"result"`
+	}
+	if json.Unmarshal(frame, &response) != nil || !response.Result.IsError || len(response.Result.Content) != 1 {
+		return false
+	}
+	var payload struct {
+		Error struct {
+			Code string `json:"code"`
+		} `json:"error"`
+	}
+	if json.Unmarshal([]byte(response.Result.Content[0].Text), &payload) != nil {
+		return false
+	}
+	return payload.Error.Code == problemFor(domain.ErrForbidden).code || payload.Error.Code == problemFor(domain.ErrUnauthorized).code
 }
 
 // validRequestID accepts JSON-RPC string, number and null IDs (fractional
