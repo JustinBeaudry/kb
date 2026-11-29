@@ -72,7 +72,11 @@ the other's operations. `memory:export` is granted only by explicit enrollment.
 
 ## Export
 
-`kb transfer export --project <p> [--task <t>] --out <new-dir> --profile <agent> --endpoint <origin>`
+`kb transfer export [--project <p>] [--task <t>] --out <new-dir> --profile <agent> --endpoint <origin>`
+
+`--project` may be left out when the agent credential is authorized for exactly
+one project and holds `status:read`; the export then uses that project. With
+several projects it is required.
 
 - Each chunk (`POST /v1/exports`, at most 50 claims) re-reads the caller's
   current grants and epochs and re-checks every record through the
@@ -100,7 +104,9 @@ record is always a new `candidate` with `submitted` origin: an exported
 
 ## Read memory in Obsidian
 
-`kb transfer vault-sync --project <p> [--task <t>] [--session <s>] --out <folder> --profile <agent> --endpoint <origin>`
+`kb transfer vault-sync [--project <p>] [--task <t>] [--session <s>] --out <folder> --profile <agent> --endpoint <origin>`
+
+As with export, `--project` defaults to the credential's only project.
 
 Writes a read-only view of the memory this client may see into a folder inside
 an Obsidian vault, for example `<vault>/kb-memory`. Rerun it whenever you want

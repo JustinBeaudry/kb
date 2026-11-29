@@ -26,6 +26,18 @@ type CheckpointService interface {
 func scopeDomain(s Scope) domain.Scope {
 	return domain.Scope{ProjectID: s.ProjectId, TaskID: stringValue(s.TaskId), SessionID: stringValue(s.SessionId)}
 }
+
+// requestScope maps a request scope to the domain. An omitted project_id is
+// filled with the credential's only authorized project; several or none
+// refuse with ErrProjectRequired. The service then authorizes the result
+// exactly as if the caller had named it.
+func requestScope(ctx context.Context, s RequestScope) (domain.Scope, error) {
+	project, err := domain.DefaultProject(stringValue(s.ProjectId), principal(ctx).ProjectIDs)
+	if err != nil {
+		return domain.Scope{}, err
+	}
+	return domain.Scope{ProjectID: project, TaskID: stringValue(s.TaskId), SessionID: stringValue(s.SessionId)}, nil
+}
 func stringValue(s *string) string {
 	if s == nil {
 		return ""

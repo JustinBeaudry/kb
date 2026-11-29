@@ -28,6 +28,13 @@ export type Scope = {
   session_id?: OpaqueID;
 };
 
+/** Request scope. project_id may be omitted only when the authenticated credential is authorized for exactly one project; the server then uses that project and authorizes it as if it were named. A credential authorized for several projects, or none, is refused with invalid_input. */
+export type RequestScope = {
+  project_id?: OpaqueID;
+  task_id?: OpaqueID;
+  session_id?: OpaqueID;
+};
+
 export type Applicability = {
   repository_revision?: string;
   dirty_digest?: string;
@@ -146,7 +153,7 @@ export type CandidateInput = {
   expected_revision?: OpaqueID;
   text: string;
   kind: string;
-  scope: Scope;
+  scope: RequestScope;
   evidence: SubmittedEvidenceRef[];
   depends_on: OpaqueID[];
   applicability: Applicability;
@@ -177,7 +184,7 @@ export type CandidateResult = {
 
 export type CheckpointInput = {
   expected_revision?: OpaqueID;
-  scope: Scope;
+  scope: RequestScope;
   objective: string;
   completed: string[];
   pending: string[];
@@ -315,7 +322,7 @@ export type DeletionInput = {
 
 /** Read-only, resumable export page. Every page re-authorizes the caller and every record against current grants, epochs, and deletion tombstones. */
 export type ExportInput = {
-  scope: Scope;
+  scope: RequestScope;
   /** Opaque authenticated resume cursor from the previous page. Bound to the requesting client and scope. */
   continuation?: string;
 };
@@ -367,7 +374,7 @@ export type Problem = {
 
 /** Maximum 4096 complete HTTP JSON bytes, depth 2 and 50 visited records. CLI length-prefixed and MCP framed encodings each have their own complete-wire accounting. Defaults to orientation mode; working mode remains task-scoped. */
 export type OrientInput = {
-  scope: Scope;
+  scope: RequestScope;
   query?: string;
   entity_ids?: OpaqueID[];
   applicability?: Applicability;
@@ -380,7 +387,7 @@ export type OrientInput = {
 
 /** Maximum 16384 complete HTTP JSON bytes, depth 2 and 50 visited records. CLI length-prefixed and MCP framed encodings each have their own complete-wire accounting. Defaults to evidence mode; working mode remains task-scoped. */
 export type SearchInput = {
-  scope: Scope;
+  scope: RequestScope;
   query?: string;
   entity_ids?: OpaqueID[];
   applicability?: Applicability;

@@ -35,6 +35,10 @@ func (h *IdentityHandler) SubmitCandidate(ctx context.Context, request SubmitCan
 		return nil, domain.ErrInvalidInput
 	}
 	b := request.Body
+	scope, err := requestScope(ctx, b.Scope)
+	if err != nil {
+		return nil, err
+	}
 	refs := make([]domain.EvidenceRef, 0, len(b.Evidence))
 	for _, e := range b.Evidence {
 		refs = append(refs, domain.EvidenceRef{ArtifactID: e.ArtifactId, Digest: e.Digest, Locator: e.Locator, SourceRevision: e.SourceRevision, Applicability: applicabilityDomain(e.Applicability)})
@@ -43,7 +47,7 @@ func (h *IdentityHandler) SubmitCandidate(ctx context.Context, request SubmitCan
 	if b.EntityIds != nil {
 		entities = *b.EntityIds
 	}
-	c, e := h.memory.Submit(ctx, principal(ctx), domain.CandidateInput{EntityIDs: entities, ClaimID: b.ClaimId, ExpectedRevision: stringValue(b.ExpectedRevision), Text: b.Text, Kind: b.Kind, Scope: scopeDomain(b.Scope), Evidence: refs, DependsOn: b.DependsOn, Applicability: applicabilityDomain(b.Applicability)})
+	c, e := h.memory.Submit(ctx, principal(ctx), domain.CandidateInput{EntityIDs: entities, ClaimID: b.ClaimId, ExpectedRevision: stringValue(b.ExpectedRevision), Text: b.Text, Kind: b.Kind, Scope: scope, Evidence: refs, DependsOn: b.DependsOn, Applicability: applicabilityDomain(b.Applicability)})
 	if e != nil {
 		return nil, e
 	}

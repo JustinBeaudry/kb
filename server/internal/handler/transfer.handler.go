@@ -26,7 +26,11 @@ func (h *IdentityHandler) ExportMemory(ctx context.Context, request ExportMemory
 	if request.Body == nil {
 		return nil, domain.ErrInvalidInput
 	}
-	m, err := h.transfer.Export(ctx, principal(ctx), scopeDomain(request.Body.Scope), stringValue(request.Body.Continuation))
+	scope, err := requestScope(ctx, request.Body.Scope)
+	if err != nil {
+		return nil, err
+	}
+	m, err := h.transfer.Export(ctx, principal(ctx), scope, stringValue(request.Body.Continuation))
 	if err != nil {
 		return nil, err
 	}

@@ -260,6 +260,33 @@ func TestOAuthGrantNeverWidensTheRequest(t *testing.T) {
 	assert.Equal(t, domain.DefaultOAuthGrantTTL, req.GrantTTL)
 }
 
+func TestOAuthApprovalDefaultsToTheRequestsOnlyProject(t *testing.T) {
+	f := newOAuthFlow(t)
+	in := f.input()
+	in.Scope = "project:demo retrieval:read"
+	one, err := f.svc.Authorize(t.Context(), in)
+	require.NoError(t, err)
+
+	req, err := f.svc.ApproveHost(t.Context(), one.Request.ApprovalCode, domain.OAuthScope{Capabilities: []string{"retrieval:read"}}, 0)
+
+	require.NoError(t, err)
+	assert.Equal(t, domain.OAuthScope{Projects: []string{"demo"}, Capabilities: []string{"retrieval:read"}}, req.Granted)
+	assert.Equal(t, domain.OAuthScope{Projects: []string{"demo"}, Capabilities: []string{"retrieval:read"}}, f.repo.requests[one.Request.ID].Granted)
+
+	for name, scope := range map[string]string{"several projects": "project:demo project:notes retrieval:read", "no project": "retrieval:read"} {
+		in := f.input()
+		in.Scope = scope
+		a, err := f.svc.Authorize(t.Context(), in)
+		require.NoError(t, err)
+
+		_, err = f.svc.ApproveHost(t.Context(), a.Request.ApprovalCode, domain.OAuthScope{Capabilities: []string{"retrieval:read"}}, 0)
+
+		assert.ErrorIs(t, err, domain.ErrProjectRequired, name)
+		assert.ErrorIs(t, err, domain.ErrInvalidInput, name)
+		assert.Equal(t, domain.OAuthRequestPending, f.repo.requests[a.Request.ID].Status, name)
+	}
+}
+
 func TestOAuthHostDecisionsNeedAnEnrolledOwner(t *testing.T) {
 	f := newOAuthFlow(t)
 	a := f.authorize()

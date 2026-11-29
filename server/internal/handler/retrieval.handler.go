@@ -69,7 +69,11 @@ func (h *IdentityHandler) OrientMemory(ctx context.Context, request OrientMemory
 		return nil, domain.ErrInvalidInput
 	}
 	b := request.Body
-	r := domain.RetrievalRequest{Scope: scopeDomain(b.Scope), Query: stringValue(b.Query), BudgetBytes: valueOr(b.BudgetBytes, 4096), MaxDepth: valueOr(b.MaxDepth, 2), MaxVisited: valueOr(b.MaxVisited, 50), Continuation: stringValue(b.Continuation), Mode: domain.RetrievalOrientation}
+	scope, e := requestScope(ctx, b.Scope)
+	if e != nil {
+		return nil, e
+	}
+	r := domain.RetrievalRequest{Scope: scope, Query: stringValue(b.Query), BudgetBytes: valueOr(b.BudgetBytes, 4096), MaxDepth: valueOr(b.MaxDepth, 2), MaxVisited: valueOr(b.MaxVisited, 50), Continuation: stringValue(b.Continuation), Mode: domain.RetrievalOrientation}
 	if b.Mode != nil {
 		r.Mode = domain.RetrievalMode(*b.Mode)
 	}
@@ -91,7 +95,11 @@ func (h *IdentityHandler) SearchMemory(ctx context.Context, request SearchMemory
 		return nil, domain.ErrInvalidInput
 	}
 	b := request.Body
-	r := domain.RetrievalRequest{Scope: scopeDomain(b.Scope), Query: stringValue(b.Query), BudgetBytes: valueOr(b.BudgetBytes, 16384), MaxDepth: valueOr(b.MaxDepth, 2), MaxVisited: valueOr(b.MaxVisited, 50), Continuation: stringValue(b.Continuation), Mode: domain.RetrievalEvidence}
+	scope, e := requestScope(ctx, b.Scope)
+	if e != nil {
+		return nil, e
+	}
+	r := domain.RetrievalRequest{Scope: scope, Query: stringValue(b.Query), BudgetBytes: valueOr(b.BudgetBytes, 16384), MaxDepth: valueOr(b.MaxDepth, 2), MaxVisited: valueOr(b.MaxVisited, 50), Continuation: stringValue(b.Continuation), Mode: domain.RetrievalEvidence}
 	if b.Mode != nil {
 		r.Mode = domain.RetrievalMode(*b.Mode)
 	}
@@ -121,6 +129,15 @@ func (h *IdentityHandler) FetchEvidence(ctx context.Context, request FetchEviden
 	// Scope parameters pass through unchanged; the service accepts them only in
 	// explicit working mode and rejects them for ID-only publication fetch.
 	r.Scope = domain.Scope{ProjectID: stringValue(q.ProjectId), TaskID: stringValue(q.TaskId), SessionID: stringValue(q.SessionId)}
+	// Only working mode needs a project; an omitted one defaults to the
+	// credential's only project. Publication mode stays ID-only.
+	if r.Mode == domain.FetchWorking {
+		project, e := domain.DefaultProject(r.Scope.ProjectID, principal(ctx).ProjectIDs)
+		if e != nil {
+			return nil, e
+		}
+		r.Scope.ProjectID = project
+	}
 	result, e := h.retrieval.FetchEvidence(ctx, principal(ctx), r)
 	if e != nil {
 		return nil, e

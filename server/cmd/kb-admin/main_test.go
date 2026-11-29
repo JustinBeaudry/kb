@@ -433,6 +433,13 @@ func TestHostAdminOAuthCommandsReachTheGrantService(t *testing.T) {
 		assert.NotContains(t, out.String(), secret, "approval output never carries the flow's secrets")
 	}
 
+	// Without --project the grant names none, and the service grants the
+	// request's only project.
+	out.Reset()
+	require.NoError(t, runAdmin(t.Context(), []string{"oauth-approve", "--code", "ABCD-EFGH", "--capabilities", "retrieval:read"}, &out, strings.NewReader(""), factory))
+	assert.Empty(t, f.grant.Projects)
+	assert.Equal(t, []string{"retrieval:read"}, f.grant.Capabilities)
+
 	out.Reset()
 	require.NoError(t, runAdmin(t.Context(), []string{"oauth-deny", "--code", "ABCDEFGH"}, &out, strings.NewReader(""), factory))
 	assert.True(t, f.deny)

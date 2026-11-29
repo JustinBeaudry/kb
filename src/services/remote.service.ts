@@ -15,6 +15,10 @@ export interface MemoryGateway {
   status(): Promise<RemoteResult<RemoteStatus>>;
 }
 const fail = (code: RemoteError["code"]): RemoteResult<never> => ({ ok: false, error: { code } });
+/** The only project in a credential's grant, or null when it has several or none. */
+export function onlyProject(ids: readonly string[] | undefined): string | null {
+  return ids && ids.length === 1 && typeof ids[0] === "string" && ids[0].trim().length > 0 ? ids[0] : null;
+}
 const opaque = (v: unknown): v is string => typeof v === "string" && v.isWellFormed() && v.trim().length > 0 && Buffer.byteLength(v) <= 4096;
 const optionalID = (v: unknown) => v === undefined || opaque(v);
 const number = (v: unknown, min: number, max: number) => typeof v === "number" && Number.isSafeInteger(v) && v >= min && v <= max;
@@ -114,6 +118,14 @@ export class RemoteService {
     const input: FetchInput = { ...options, id, locator, budget_bytes: budgetBytes };
     if (!number(budgetBytes, 1, 16384) || Object.keys(input).some((k) => !["id", "locator", "budget_bytes", "mode", "project_id", "task_id", "session_id", "start_byte", "end_byte", "continuation"].includes(k)) || !validFetch(input)) return Promise.resolve(fail("invalid_input"));
     return this.bounded(budgetBytes, input.continuation, (b, c) => this.gateway.fetch({ ...input, budget_bytes: b, continuation: c }));
+  }
+  /** The one project this profile's credential is authorized for, read from
+   * the server's status, so a single-project owner need not name it. Several
+   * projects, or none, give null: the caller must name one. */
+  async onlyProject(): Promise<RemoteResult<string | null>> {
+    const result = await this.gateway.status();
+    if (!result.ok) return result;
+    return { ok: true, value: onlyProject(result.value.authorized_project_ids) };
   }
   async status(budget = 4096): Promise<RemoteResult<RemoteStatus>> {
     if (!number(budget, 1, 4096)) return fail("invalid_input");

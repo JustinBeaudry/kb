@@ -170,11 +170,12 @@ The approval itself is the same for every app:
    their codes, the host the app returns to, and the scope it asked for.
    Check that the code and host match what you see.
 3. Approve with
-   `kb-admin oauth-approve --code CODE --project LIST --capabilities LIST`,
+   `kb-admin oauth-approve --code CODE --capabilities LIST`,
    granting only what the app needs (for example `--capabilities
-   policy:read,status:read,retrieval:read,evidence:read`). You can grant less
-   than it asked for, never more. Or refuse with `kb-admin oauth-deny --code
-   CODE`.
+   policy:read,status:read,retrieval:read,evidence:read`). When the app asked
+   for one project, that project is granted; add `--project LIST` when it
+   asked for several or none. You can grant less than it asked for, never
+   more. Or refuse with `kb-admin oauth-deny --code CODE`.
 
 The app then appears in `kb-admin list` as `oauth-<grant id>`. Its access
 token works only at `/mcp` and lasts an hour, the app refreshes it until the

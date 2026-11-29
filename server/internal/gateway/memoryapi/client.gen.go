@@ -758,8 +758,10 @@ type CandidateInput struct {
 	// ExpectedRevision Nonempty opaque identifier. Never a database elementId.
 	ExpectedRevision *OpaqueID `json:"expected_revision,omitempty"`
 	Kind             string    `json:"kind"`
-	Scope            Scope     `json:"scope"`
-	Text             string    `json:"text"`
+
+	// Scope Request scope. project_id may be omitted only when the authenticated credential is authorized for exactly one project; the server then uses that project and authorizes it as if it were named. A credential authorized for several projects, or none, is refused with invalid_input.
+	Scope RequestScope `json:"scope"`
+	Text  string       `json:"text"`
 }
 
 // CandidateResult defines model for CandidateResult.
@@ -803,7 +805,9 @@ type CheckpointInput struct {
 	Objective        string    `json:"objective"`
 	Pending          []string  `json:"pending"`
 	Questions        []string  `json:"questions"`
-	Scope            Scope     `json:"scope"`
+
+	// Scope Request scope. project_id may be omitted only when the authenticated credential is authorized for exactly one project; the server then uses that project and authorizes it as if it were named. A credential authorized for several projects, or none, is refused with invalid_input.
+	Scope RequestScope `json:"scope"`
 }
 
 // CheckpointResult defines model for CheckpointResult.
@@ -1020,7 +1024,9 @@ type EvidenceRef struct {
 type ExportInput struct {
 	// Continuation Opaque authenticated resume cursor from the previous page. Bound to the requesting client and scope.
 	Continuation *string `json:"continuation,omitempty"`
-	Scope        Scope   `json:"scope"`
+
+	// Scope Request scope. project_id may be omitted only when the authenticated credential is authorized for exactly one project; the server then uses that project and authorizes it as if it were named. A credential authorized for several projects, or none, is refused with invalid_input.
+	Scope RequestScope `json:"scope"`
 }
 
 // ExportResult defines model for ExportResult.
@@ -1071,7 +1077,9 @@ type OrientInput struct {
 	MaxVisited    *int           `json:"max_visited,omitempty"`
 	Mode          *RetrievalMode `json:"mode,omitempty"`
 	Query         *string        `json:"query,omitempty"`
-	Scope         Scope          `json:"scope"`
+
+	// Scope Request scope. project_id may be omitted only when the authenticated credential is authorized for exactly one project; the server then uses that project and authorizes it as if it were named. A credential authorized for several projects, or none, is refused with invalid_input.
+	Scope RequestScope `json:"scope"`
 }
 
 // Origin defines model for Origin.
@@ -1186,6 +1194,18 @@ type ReceiptsResult struct {
 // ReceiptsResultSchemaVersion defines model for ReceiptsResult.SchemaVersion.
 type ReceiptsResultSchemaVersion string
 
+// RequestScope Request scope. project_id may be omitted only when the authenticated credential is authorized for exactly one project; the server then uses that project and authorizes it as if it were named. A credential authorized for several projects, or none, is refused with invalid_input.
+type RequestScope struct {
+	// ProjectId Nonempty opaque identifier. Never a database elementId.
+	ProjectId *OpaqueID `json:"project_id,omitempty"`
+
+	// SessionId Nonempty opaque identifier. Never a database elementId.
+	SessionId *OpaqueID `json:"session_id,omitempty"`
+
+	// TaskId Nonempty opaque identifier. Never a database elementId.
+	TaskId *OpaqueID `json:"task_id,omitempty"`
+}
+
 // RetrievalMode defines model for RetrievalMode.
 type RetrievalMode string
 
@@ -1241,7 +1261,9 @@ type SearchInput struct {
 	MaxVisited    *int           `json:"max_visited,omitempty"`
 	Mode          *RetrievalMode `json:"mode,omitempty"`
 	Query         *string        `json:"query,omitempty"`
-	Scope         Scope          `json:"scope"`
+
+	// Scope Request scope. project_id may be omitted only when the authenticated credential is authorized for exactly one project; the server then uses that project and authorizes it as if it were named. A credential authorized for several projects, or none, is refused with invalid_input.
+	Scope RequestScope `json:"scope"`
 }
 
 // StatusResult defines model for StatusResult.
@@ -1305,7 +1327,7 @@ type FetchEvidenceParams struct {
 	BudgetBytes *int       `form:"budget_bytes,omitempty" json:"budget_bytes,omitempty"`
 	Mode        *FetchMode `form:"mode,omitempty" json:"mode,omitempty"`
 
-	// ProjectId Working mode only; rejected in publication mode.
+	// ProjectId Working mode only; rejected in publication mode. In working mode it may be omitted when the credential is authorized for exactly one project.
 	ProjectId *OpaqueID `form:"project_id,omitempty" json:"project_id,omitempty"`
 
 	// TaskId Working mode only; rejected in publication mode.
@@ -1509,7 +1531,7 @@ type ClientInterface interface {
 
 	// FetchEvidence performs a GET /v1/evidence/{id} (the `FetchEvidence` operationId) request.
 	//
-	// Bounded passage of one stored artifact. Default publication mode is ID-only: it returns only project-scoped sources of currently eligible publications and never task sources. Working mode is selected only explicitly with project_id and task_id, and returns only task sources cited by an eligible candidate the authenticated client submitted in a task it currently owns; artifact ownership alone grants nothing. Offsets index the stored artifact bytes; the response reports the exact selected UTF-8 span, preserves the artifact digest and base locator, and marks partial passages. Continuations are bound to every parameter, the artifact generation and current epochs.
+	// Bounded passage of one stored artifact. Default publication mode is ID-only: it returns only project-scoped sources of currently eligible publications and never task sources. Working mode is selected only explicitly with task_id (and project_id, unless the credential is authorized for exactly one project), and returns only task sources cited by an eligible candidate the authenticated client submitted in a task it currently owns; artifact ownership alone grants nothing. Offsets index the stored artifact bytes; the response reports the exact selected UTF-8 span, preserves the artifact digest and base locator, and marks partial passages. Continuations are bound to every parameter, the artifact generation and current epochs.
 	FetchEvidence(ctx context.Context, id OpaqueID, params *FetchEvidenceParams, reqEditors ...RequestEditorFn) (*http.Response, error)
 
 	// ExportMemoryWithBody performs a POST /v1/exports (the `ExportMemory` operationId) request,
@@ -1818,7 +1840,7 @@ func (c *HTTPClient) AppendEvents(ctx context.Context, body AppendEventsJSONRequ
 
 // FetchEvidence performs a GET /v1/evidence/{id} (the `FetchEvidence` operationId) request.
 //
-// Bounded passage of one stored artifact. Default publication mode is ID-only: it returns only project-scoped sources of currently eligible publications and never task sources. Working mode is selected only explicitly with project_id and task_id, and returns only task sources cited by an eligible candidate the authenticated client submitted in a task it currently owns; artifact ownership alone grants nothing. Offsets index the stored artifact bytes; the response reports the exact selected UTF-8 span, preserves the artifact digest and base locator, and marks partial passages. Continuations are bound to every parameter, the artifact generation and current epochs.
+// Bounded passage of one stored artifact. Default publication mode is ID-only: it returns only project-scoped sources of currently eligible publications and never task sources. Working mode is selected only explicitly with task_id (and project_id, unless the credential is authorized for exactly one project), and returns only task sources cited by an eligible candidate the authenticated client submitted in a task it currently owns; artifact ownership alone grants nothing. Offsets index the stored artifact bytes; the response reports the exact selected UTF-8 span, preserves the artifact digest and base locator, and marks partial passages. Continuations are bound to every parameter, the artifact generation and current epochs.
 func (c *HTTPClient) FetchEvidence(ctx context.Context, id OpaqueID, params *FetchEvidenceParams, reqEditors ...RequestEditorFn) (*http.Response, error) {
 	req, err := NewFetchEvidenceRequest(c.Server, id, params)
 	if err != nil {
@@ -2933,7 +2955,7 @@ type ClientWithResponsesInterface interface {
 
 	// FetchEvidenceWithResponse performs a GET /v1/evidence/{id} (the `FetchEvidence` operationId) request.
 	//
-	// Bounded passage of one stored artifact. Default publication mode is ID-only: it returns only project-scoped sources of currently eligible publications and never task sources. Working mode is selected only explicitly with project_id and task_id, and returns only task sources cited by an eligible candidate the authenticated client submitted in a task it currently owns; artifact ownership alone grants nothing. Offsets index the stored artifact bytes; the response reports the exact selected UTF-8 span, preserves the artifact digest and base locator, and marks partial passages. Continuations are bound to every parameter, the artifact generation and current epochs.
+	// Bounded passage of one stored artifact. Default publication mode is ID-only: it returns only project-scoped sources of currently eligible publications and never task sources. Working mode is selected only explicitly with task_id (and project_id, unless the credential is authorized for exactly one project), and returns only task sources cited by an eligible candidate the authenticated client submitted in a task it currently owns; artifact ownership alone grants nothing. Offsets index the stored artifact bytes; the response reports the exact selected UTF-8 span, preserves the artifact digest and base locator, and marks partial passages. Continuations are bound to every parameter, the artifact generation and current epochs.
 	//
 	// Returns a wrapper object for the known response body format(s).
 	FetchEvidenceWithResponse(ctx context.Context, id OpaqueID, params *FetchEvidenceParams, reqEditors ...RequestEditorFn) (*FetchEvidenceResponse, error)
@@ -4066,7 +4088,7 @@ func (c *ClientWithResponses) AppendEventsWithResponse(ctx context.Context, body
 
 // FetchEvidenceWithResponse performs a GET /v1/evidence/{id} (the `FetchEvidence` operationId) request.
 //
-// Bounded passage of one stored artifact. Default publication mode is ID-only: it returns only project-scoped sources of currently eligible publications and never task sources. Working mode is selected only explicitly with project_id and task_id, and returns only task sources cited by an eligible candidate the authenticated client submitted in a task it currently owns; artifact ownership alone grants nothing. Offsets index the stored artifact bytes; the response reports the exact selected UTF-8 span, preserves the artifact digest and base locator, and marks partial passages. Continuations are bound to every parameter, the artifact generation and current epochs.
+// Bounded passage of one stored artifact. Default publication mode is ID-only: it returns only project-scoped sources of currently eligible publications and never task sources. Working mode is selected only explicitly with task_id (and project_id, unless the credential is authorized for exactly one project), and returns only task sources cited by an eligible candidate the authenticated client submitted in a task it currently owns; artifact ownership alone grants nothing. Offsets index the stored artifact bytes; the response reports the exact selected UTF-8 span, preserves the artifact digest and base locator, and marks partial passages. Continuations are bound to every parameter, the artifact generation and current epochs.
 //
 // Returns a wrapper object for the known response body format(s).
 func (c *ClientWithResponses) FetchEvidenceWithResponse(ctx context.Context, id OpaqueID, params *FetchEvidenceParams, reqEditors ...RequestEditorFn) (*FetchEvidenceResponse, error) {

@@ -102,8 +102,10 @@ func optional[T comparable](v T) *T {
 	}
 	return &v
 }
-func scopeDTO(s domain.Scope) memoryapi.Scope {
-	return memoryapi.Scope{ProjectId: s.ProjectID, TaskId: optional(s.TaskID), SessionId: optional(s.SessionID)}
+// scopeDTO sends a request scope. The MCP bridge always names a project, so
+// replies are checked against it.
+func scopeDTO(s domain.Scope) memoryapi.RequestScope {
+	return memoryapi.RequestScope{ProjectId: optional(s.ProjectID), TaskId: optional(s.TaskID), SessionId: optional(s.SessionID)}
 }
 func scopeOf(s memoryapi.Scope) domain.Scope {
 	return domain.Scope{ProjectID: s.ProjectId, TaskID: value(s.TaskId), SessionID: value(s.SessionId)}

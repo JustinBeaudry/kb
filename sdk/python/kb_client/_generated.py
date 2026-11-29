@@ -33,6 +33,13 @@ Scope = TypedDict("Scope", {
     "session_id": "OpaqueID",
 }, total=False)
 
+# Request scope. project_id may be omitted only when the authenticated credential is authorized for exactly one project; the server then uses that project and authorizes it as if it were named. A credential authorized for several projects, or none, is refused with invalid_input.
+RequestScope = TypedDict("RequestScope", {
+    "project_id": "OpaqueID",
+    "task_id": "OpaqueID",
+    "session_id": "OpaqueID",
+}, total=False)
+
 Applicability = TypedDict("Applicability", {
     "repository_revision": str,
     "dirty_digest": str,
@@ -136,7 +143,7 @@ CandidateInput = TypedDict("CandidateInput", {
     "expected_revision": "OpaqueID",
     "text": Required[str],
     "kind": Required[str],
-    "scope": Required["Scope"],
+    "scope": Required["RequestScope"],
     "evidence": Required[list["SubmittedEvidenceRef"]],
     "depends_on": Required[list["OpaqueID"]],
     "applicability": Required["Applicability"],
@@ -165,7 +172,7 @@ CandidateResult = TypedDict("CandidateResult", {
 
 CheckpointInput = TypedDict("CheckpointInput", {
     "expected_revision": "OpaqueID",
-    "scope": Required["Scope"],
+    "scope": Required["RequestScope"],
     "objective": Required[str],
     "completed": Required[list[str]],
     "pending": Required[list[str]],
@@ -294,7 +301,7 @@ DeletionInput = TypedDict("DeletionInput", {
 
 # Read-only, resumable export page. Every page re-authorizes the caller and every record against current grants, epochs, and deletion tombstones.
 ExportInput = TypedDict("ExportInput", {
-    "scope": Required["Scope"],
+    "scope": Required["RequestScope"],
     "continuation": str,
 }, total=False)
 
@@ -342,7 +349,7 @@ Problem = TypedDict("Problem", {
 
 # Maximum 4096 complete HTTP JSON bytes, depth 2 and 50 visited records. CLI length-prefixed and MCP framed encodings each have their own complete-wire accounting. Defaults to orientation mode; working mode remains task-scoped.
 OrientInput = TypedDict("OrientInput", {
-    "scope": Required["Scope"],
+    "scope": Required["RequestScope"],
     "query": str,
     "entity_ids": list["OpaqueID"],
     "applicability": "Applicability",
@@ -355,7 +362,7 @@ OrientInput = TypedDict("OrientInput", {
 
 # Maximum 16384 complete HTTP JSON bytes, depth 2 and 50 visited records. CLI length-prefixed and MCP framed encodings each have their own complete-wire accounting. Defaults to evidence mode; working mode remains task-scoped.
 SearchInput = TypedDict("SearchInput", {
-    "scope": Required["Scope"],
+    "scope": Required["RequestScope"],
     "query": str,
     "entity_ids": list["OpaqueID"],
     "applicability": "Applicability",
