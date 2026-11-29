@@ -55,3 +55,17 @@ func TestStageAndErrorClassReachLogsOnlyFromClosedSets(t *testing.T) {
 	assert.Contains(t, logs, `"retry_after_ms":4000`)
 	assert.NotContains(t, logs, "secret")
 }
+
+func TestTheMaintenanceWaitReachesLogs(t *testing.T) {
+	var out bytes.Buffer
+	telemetry, err := NewTelemetry(&out, "worker")
+	require.NoError(t, err)
+	logger := telemetry.Logger()
+	logger.Warn("worker_waiting_for_maintenance", "waited_ms", int64(900000))
+	logger.Warn("worker_waiting_for_maintenance", "waited_ms", int64(-1))
+	require.NoError(t, telemetry.Shutdown(t.Context()))
+	logs := out.String()
+	assert.Contains(t, logs, `"msg":"worker_waiting_for_maintenance"`)
+	assert.Contains(t, logs, `"waited_ms":900000`)
+	assert.NotContains(t, logs, `"waited_ms":-1`)
+}
