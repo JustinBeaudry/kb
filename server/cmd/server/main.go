@@ -241,7 +241,7 @@ func composeRuntime(ctx context.Context, cfg platform.Config, key []byte, object
 		<-auditDone
 		closeStore()
 	}
-	api := handler.GuardPublicAPI(platform.AdmittedHandler(admission, instance, e), logger)
+	api := handler.GuardPublicAPI(platform.AdmittedHandlerRefusing(admission, instance, e, handler.RefuseAPIMaintenance(logger)), logger)
 	if cfg.PublicURL != "" {
 		// OAuth endpoints are only useful where clients can discover them.
 		oauthRepo, identities := repository.NewOAuthRepository(store), repository.NewIdentityRepository(store)
