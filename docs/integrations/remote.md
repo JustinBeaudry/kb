@@ -34,7 +34,11 @@ prints `{"ok":true}`. The owner has 10 minutes to approve.
 The grant is bound to kb's HTTP API under `/v1`: it works for `orient`,
 `search`, `fetch`, `status`, `transfer export` and `transfer vault-sync`, and kb
 refuses it on `/mcp` and everywhere else. An OAuth grant never carries owner
-capabilities, so importing with `transfer apply` still needs an enrolled client. Its access token lasts an hour and is
+capabilities. For `transfer apply`, sign in two profiles: one with the agent
+capabilities `policy:read candidate:write evidence:read`, and one whose scope
+asks for `artifacts:write` (with at most `policy:read` and `status:read`),
+which kb grants as a collector that can only stage evidence. See
+[Import an existing vault](../runbooks/migration.md#import-an-existing-vault). Its access token lasts an hour and is
 refreshed automatically before it expires, so a scheduled vault sync keeps
 working for the grant's whole lifetime. Refresh tokens rotate, and kb ends a
 grant whose refresh token is used twice, so only one `kb` process refreshes at

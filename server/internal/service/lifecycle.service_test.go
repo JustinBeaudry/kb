@@ -54,6 +54,11 @@ type lifecycleFake struct {
 	op                domain.DeletionOperation
 	excluded, pending bool
 	enqueued          []domain.Job
+	// stored, when set, is the project's policy; policyErr answers a read
+	// when it is not, and updates records each policy write.
+	stored    *domain.Policy
+	policyErr error
+	updates   []string
 }
 
 func newLifecycleFake() *lifecycleFake { return &lifecycleFake{} }
@@ -103,9 +108,17 @@ func (f *lifecycleFake) Expiry(context.Context, Tx, time.Time, int) ([]domain.De
 	return nil, nil
 }
 func (f *lifecycleFake) Policy(context.Context, Tx, string) (domain.Policy, error) {
-	return domain.Policy{}, nil
+	if f.stored != nil {
+		return *f.stored, nil
+	}
+	return domain.Policy{}, f.policyErr
 }
-func (f *lifecycleFake) UpdatePolicy(context.Context, Tx, string, string, domain.Policy) error {
+func (f *lifecycleFake) UpdatePolicy(_ context.Context, _ Tx, _ string, expected string, p domain.Policy) error {
+	if f.stored != nil && f.stored.Revision != expected {
+		return domain.ErrStale
+	}
+	f.updates = append(f.updates, expected+"->"+p.Revision)
+	f.stored = &p
 	return nil
 }
 func (f *lifecycleFake) ReconcilePolicy(context.Context, Tx, string, string, int) (bool, error) {
@@ -206,6 +219,56 @@ func TestLifecyclePolicyValidation(t *testing.T) {
 	job := repo.enqueued[0]
 	require.NoError(t, s.ReconcilePolicy(ctx, job, domain.Lease{}, fakeLifecycleCommitter{}))
 }
+func TestShareCandidatesKeepsThePolicyAndOnlyChangesSharing(t *testing.T) {
+	ctx := context.Background()
+	at := time.Unix(1700000000, 5)
+	repo := newLifecycleFake()
+	repo.stored = &domain.Policy{Revision: "r1", Paused: true, ExcludedPaths: []string{"secret"}, RawHistoryRetention: time.Hour, InactiveTaskRetention: time.Hour, BackupRetention: time.Hour}
+	s := NewLifecycleService(&identityFixture{}, repo, repo, repo, repo, &journalFake{}, func() time.Time { return at })
+
+	got, err := s.ShareCandidatesHost(ctx, "p", true)
+	require.NoError(t, err)
+	assert.True(t, got.ShareCandidates)
+	assert.True(t, got.Paused, "every other setting stays")
+	assert.Equal(t, []string{"secret"}, got.ExcludedPaths)
+	assert.Equal(t, time.Hour, got.RawHistoryRetention)
+	assert.Equal(t, "share-1700000000000000005", got.Revision)
+	assert.Equal(t, []string{"r1->share-1700000000000000005"}, repo.updates, "a compare-and-set on the revision it read")
+
+	again, err := s.ShareCandidatesHost(ctx, "p", true)
+	require.NoError(t, err)
+	assert.Equal(t, got.Revision, again.Revision, "already shared: nothing is written")
+	assert.Len(t, repo.updates, 1)
+
+	at = at.Add(time.Second)
+	off, err := s.ShareCandidatesHost(ctx, "p", false)
+	require.NoError(t, err)
+	assert.False(t, off.ShareCandidates)
+	assert.Len(t, repo.updates, 2)
+
+	_, err = s.ShareCandidatesHost(ctx, " ", true)
+	require.ErrorIs(t, err, domain.ErrInvalidInput)
+}
+
+func TestShareCandidatesCreatesTheDefaultPolicyForAProjectWithoutOne(t *testing.T) {
+	repo := newLifecycleFake()
+	repo.policyErr = domain.ErrForbidden
+	s := NewLifecycleService(&identityFixture{}, repo, repo, repo, repo, &journalFake{}, time.Now)
+	got, err := s.ShareCandidatesHost(context.Background(), "p", true)
+	require.NoError(t, err)
+	assert.True(t, got.ShareCandidates)
+	assert.Equal(t, 90*24*time.Hour, got.RawHistoryRetention, "the default retention applies")
+	require.Len(t, repo.updates, 1)
+	assert.True(t, strings.HasPrefix(repo.updates[0], "->share-"), "created with no expected revision")
+
+	repo = newLifecycleFake()
+	repo.policyErr = domain.ErrUnavailable
+	s = NewLifecycleService(&identityFixture{}, repo, repo, repo, repo, &journalFake{}, time.Now)
+	_, err = s.ShareCandidatesHost(context.Background(), "p", true)
+	require.ErrorIs(t, err, domain.ErrUnavailable, "only a missing policy is created")
+	assert.Empty(t, repo.updates)
+}
+
 func TestLifecycleJournalHostMaintenanceAndPurge(t *testing.T) {
 	ctx := context.Background()
 	repo := newLifecycleFake()

@@ -4,8 +4,13 @@ import type { Result } from "../capture/types";
 import { isWithin } from "../lib/path-safety";
 
 export type VaultEntryKind = "curated" | "raw" | "session";
-/** Inventory metadata only: no entry content is ever read to build it. */
-export type VaultEntry = { id: string; kind: VaultEntryKind; bytes: number; unsafe?: true };
+/** Inventory metadata only: no entry content is ever read to build it.
+ * synced marks a file in a folder that `kb transfer vault-sync` owns: a copy
+ * of remote memory, which importing again would only duplicate. */
+export type VaultEntry = { id: string; kind: VaultEntryKind; bytes: number; unsafe?: true; synced?: true };
+
+/** The state file vault-sync keeps in each folder it owns. */
+export const VAULT_SYNC_STATE_FILE = ".kb-vault-sync.json";
 export type VaultError = { code: "path_unsafe" | "not_found" | "too_large" | "unreadable" | "output_exists" };
 
 export const MAX_VAULT_FILE_BYTES = 8 * 1024 * 1024;
@@ -56,25 +61,30 @@ export class FileVaultRepository implements VaultRepository {
 
   async inventory(): Promise<Result<VaultEntry[], VaultError>> {
     const out: VaultEntry[] = [];
-    const walk = (dir: string, prefix: string, depth: number): VaultError["code"] | undefined => {
+    const walk = (dir: string, prefix: string, depth: number, synced: boolean): VaultError["code"] | undefined => {
       if (depth > MAX_DEPTH) return "too_large";
-      for (const name of readdirSync(dir).sort()) {
+      const names = readdirSync(dir).sort();
+      // A folder vault-sync owns holds its state file; everything under it is
+      // a synced copy. lstat, so a link named like the state file marks nothing.
+      if (!synced && names.includes(VAULT_SYNC_STATE_FILE)) synced = lstatSync(join(dir, VAULT_SYNC_STATE_FILE)).isFile();
+      const mark = synced ? { synced: true as const } : {};
+      for (const name of names) {
         if (name.startsWith(".")) continue; // .kb state, .obsidian, .git: never migrated
         const id = prefix ? `${prefix}/${name}` : name;
         if (!validVaultID(id)) continue;
         const stat = lstatSync(join(dir, name));
         if (out.length >= MAX_INVENTORY_ENTRIES) return "too_large";
-        if (stat.isSymbolicLink()) out.push({ id, kind: classifyVaultEntry(id), bytes: 0, unsafe: true });
+        if (stat.isSymbolicLink()) out.push({ id, kind: classifyVaultEntry(id), bytes: 0, unsafe: true, ...mark });
         else if (stat.isDirectory()) {
-          const nested = walk(join(dir, name), id, depth + 1);
+          const nested = walk(join(dir, name), id, depth + 1, synced);
           if (nested) return nested;
-        } else if (stat.isFile()) out.push({ id, kind: classifyVaultEntry(id), bytes: stat.size });
-        else out.push({ id, kind: classifyVaultEntry(id), bytes: 0, unsafe: true });
+        } else if (stat.isFile()) out.push({ id, kind: classifyVaultEntry(id), bytes: stat.size, ...mark });
+        else out.push({ id, kind: classifyVaultEntry(id), bytes: 0, unsafe: true, ...mark });
       }
       return undefined;
     };
     try {
-      const failed = walk(this.root, "", 0);
+      const failed = walk(this.root, "", 0, false);
       return failed ? fail(failed) : { ok: true, value: out };
     } catch {
       return fail("unreadable");

@@ -10,13 +10,13 @@ import { TransferService, type ImportManifest, type TransferError, type Transfer
 import { abortableSleep, MAX_SYNC_INTERVAL_MINUTES, MIN_SYNC_INTERVAL_MINUTES, syncOnSchedule, VaultSyncService } from "../services/vault-sync.service";
 
 const actions: Record<TransferError["code"], string> = {
-  invalid_input: "Check the command arguments: explicit vault, project, task and selected file IDs. --project may be left out of export and vault-sync only when the profile's credential is authorized for exactly one project and can read its status.",
+  invalid_input: "Check the command arguments: explicit vault, project, task and selected file IDs (--select all needs 1 to 1000 eligible files). --project may be left out of export and vault-sync only when the profile's credential is authorized for exactly one project and can read its status.",
   approval_stale: "The manifest, selected sources or policy changed since approval. Run preview again and approve the new digest.",
   policy_paused: "Capture policy is paused for this project; nothing was read or uploaded.",
   vault_unavailable: "The vault path is missing or unreadable.",
   output_exists: "Choose a new, empty output path, or pass --resume to continue an interrupted export. vault-sync only writes to a new or empty folder, or one it created, and never over a note it did not write; rename that note to continue.",
   sync_running: "Another vault-sync of this folder is running. Let it finish; a scheduled run tries again at its next interval.",
-  credential_unavailable: "Register both profiles for this origin using kb remote credential-set.",
+  credential_unavailable: "Sign both profiles in for this origin with kb remote login (the evidence profile asks for artifacts:write), or register a bearer with kb remote credential-set.",
   unauthorized: "Credential rejected or revoked; enroll and register a current client credential.",
   forbidden: "This client lacks the required capability or project grant.",
   stale: "Authorization or the export cursor changed; restart without --resume.",
@@ -81,7 +81,7 @@ export function createTransferCommand(dependencies: TransferDependencies = { cre
       project: { type: "string", description: "Project binding; export and vault-sync default to the credential's only authorized project" },
       task: { type: "string", description: "Task binding (required for preview: imports are task-scoped candidates)" },
       session: { type: "string", description: "Optional session binding" },
-      select: { type: "string", description: "preview: comma-separated vault file IDs from inventory" },
+      select: { type: "string", description: "preview: comma-separated vault file IDs from inventory, or all for every safe file except kb's generated pages and vault-sync copies (at most 1000)" },
       "include-raw": { type: "boolean", description: "preview: allow selected raw/ files (default off)" },
       "include-sessions": { type: "boolean", description: "preview: allow selected sessions/ files (default off)" },
       manifest: { type: "string", description: "preview: new manifest output file; apply: approved manifest" },
@@ -162,7 +162,7 @@ export function createTransferCommand(dependencies: TransferDependencies = { cre
         const service = new TransferService(gateway, (p) => FileVaultRepository.open(p), (d) => new FileBundleWriter(d));
         if (action === "preview") {
           if (!args.vault || !args.project || !args.task || !args.select || !args.manifest) return report("invalid_input");
-          const result = await service.preview({ vaultPath: args.vault, scope: { project_id: args.project, task_id: args.task, ...(args.session ? { session_id: args.session } : {}) }, fileIds: args.select.split(","), includeRaw: !!args["include-raw"], includeSessions: !!args["include-sessions"] });
+          const result = await service.preview({ vaultPath: args.vault, scope: { project_id: args.project, task_id: args.task, ...(args.session ? { session_id: args.session } : {}) }, fileIds: args.select === "all" ? "all" : args.select.split(","), includeRaw: !!args["include-raw"], includeSessions: !!args["include-sessions"] });
           if (!result.ok) return report(result.error.code);
           writeFileSync(args.manifest, JSON.stringify(result.value, null, 2) + "\n", { flag: "wx", mode: 0o600 });
           return emit({ approval_digest: result.value.digest, items: result.value.items.map((i) => ({ file_id: i.file_id, kind: i.kind, digest: i.digest, bytes: i.bytes })), omissions: result.value.omissions });

@@ -55,8 +55,10 @@ kb-admin oauth-deny --code CODE
 An app connecting over OAuth shows an approval page with a code and the address
 it will return to. oauth-requests lists the requests waiting for you. Approve
 only a request you started, for the address you expect. The grant may narrow
-the projects and capabilities the app asked for, never widen them; agent
-capabilities only. Without --project it grants the one project the request
+the projects and capabilities the app asked for, never widen them. A grant
+holds agent capabilities, or collector capabilities (artifacts:write with
+policy:read or status:read) when the request asked for artifacts:write over
+the /v1 API, as kb remote login does for an import. Without --project it grants the one project the request
 asked for; a request that asked for several projects, or none, needs --project.
 --ttl is a Go duration up to 2160h (90 days), default 720h.
 kb-admin list [--limit 50] [--after ID]
@@ -115,6 +117,7 @@ kb-admin delete [--input PATH|-]
 kb-admin deletion-status [--input PATH|-]
 kb-admin policy [--input PATH|-]
 kb-admin policy-update [--input PATH|-]
+kb-admin policy-share [--input PATH|-]      {"ProjectID":"project","Share":true}
 kb-admin journal-init
 kb-admin journal-check
 Lifecycle input is strict bounded JSON, read from stdin by default.
@@ -127,6 +130,10 @@ selection and idempotency key. Status accepts {"ID":"operation ID"}.
 Policy inspection accepts {"ProjectID":"project"}; policy-update accepts
 {"ProjectID":"project","ExpectedRevision":"current revision","Policy":{...}}.
 Inspect before CAS update; policy durations use integer nanoseconds in JSON.
+policy-share turns candidate sharing on or off for one project without editing
+the policy by hand: other apps then find each other's saved memories at once,
+labeled unverified. It keeps every other setting, gives the policy a new
+revision, and creates the project's default policy if it has none.
 Journal commands require independent protected journal configuration and persisted host
 owner authority. journal-init is only for a fresh installation;
 journal-check never initializes a missing journal. Startup/restore never initializes it.
@@ -242,7 +249,7 @@ func run(ctx context.Context, args []string, output io.Writer) error {
 	}
 	if err != nil && len(args) > 0 {
 		switch args[0] {
-		case "setup", "enroll", "rotate", "revoke", "owner-rotate", "oauth-requests", "oauth-approve", "oauth-deny", "list", "access", "verify", "reject", "invalidate", "verify-check", "lesson-publish", "recover", "delete", "deletion-status", "policy", "policy-update", "journal-init", "journal-check", "decisions", "decision-request", "decision-sync", "decision-challenge", "decision-approve", "judgments":
+		case "setup", "enroll", "rotate", "revoke", "owner-rotate", "oauth-requests", "oauth-approve", "oauth-deny", "list", "access", "verify", "reject", "invalidate", "verify-check", "lesson-publish", "recover", "delete", "deletion-status", "policy", "policy-update", "policy-share", "journal-init", "journal-check", "decisions", "decision-request", "decision-sync", "decision-challenge", "decision-approve", "judgments":
 			return commandError{command: args[0], cause: err}
 		}
 	}
@@ -264,7 +271,7 @@ func runAdminRouted(ctx context.Context, args []string, output io.Writer, stdin 
 		return domain.ErrUnavailable
 	}
 	switch command {
-	case "setup", "enroll", "rotate", "revoke", "owner-rotate", "oauth-requests", "oauth-approve", "oauth-deny", "list", "access", "verify", "reject", "invalidate", "verify-check", "lesson-publish", "delete", "deletion-status", "policy", "policy-update", "journal-init", "journal-check", "decisions", "decision-request", "decision-sync", "decision-challenge", "decision-approve", "judgments":
+	case "setup", "enroll", "rotate", "revoke", "owner-rotate", "oauth-requests", "oauth-approve", "oauth-deny", "list", "access", "verify", "reject", "invalidate", "verify-check", "lesson-publish", "delete", "deletion-status", "policy", "policy-update", "policy-share", "journal-init", "journal-check", "decisions", "decision-request", "decision-sync", "decision-challenge", "decision-approve", "judgments":
 	default:
 		return domain.ErrInvalidInput
 	}

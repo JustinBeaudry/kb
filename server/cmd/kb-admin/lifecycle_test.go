@@ -21,6 +21,7 @@ type fakeHostLifecycle struct {
 	selection                           domain.DeleteSelection
 	project, expectedRevision, statusID string
 	policy                              domain.Policy
+	share                               bool
 	calls                               []string
 	err                                 error
 }
@@ -49,6 +50,11 @@ func (f *fakeHostLifecycle) UpdatePolicyHost(_ context.Context, project, expecte
 	f.calls = append(f.calls, "policy-update")
 	f.project, f.expectedRevision, f.policy = project, expected, policy
 	return policy, f.err
+}
+func (f *fakeHostLifecycle) ShareCandidatesHost(_ context.Context, project string, share bool) (domain.Policy, error) {
+	f.calls = append(f.calls, "policy-share")
+	f.project, f.share = project, share
+	return domain.Policy{Revision: "share-1", ShareCandidates: share}, f.err
 }
 func (f *fakeHostLifecycle) InitializeJournalHost(context.Context) (domain.JournalBarrier, error) {
 	f.calls = append(f.calls, "journal-init")
@@ -119,6 +125,16 @@ func TestHostLifecyclePolicyInspectionAndCASUseExactInputs(t *testing.T) {
 		assert.True(t, f.policy.Paused)
 		assert.EqualValues(t, 7776000000000000, f.policy.RawHistoryRetention)
 	})
+	t.Run("share candidates", func(t *testing.T) {
+		f := &fakeHostLifecycle{}
+		var out bytes.Buffer
+		err := runAdmin(t.Context(), []string{"policy-share"}, &out, strings.NewReader(`{"ProjectID":"project","Share":true}`), lifecycleFactory(f))
+		require.NoError(t, err)
+		assert.Equal(t, []string{"recover", "policy-share"}, f.calls)
+		assert.Equal(t, "project", f.project)
+		assert.True(t, f.share)
+		assert.Contains(t, out.String(), `"ShareCandidates":true`)
+	})
 }
 func TestHostLifecycleJournalCheckNeverInitializes(t *testing.T) {
 	for _, command := range []string{"journal-check", "journal-init"} {
@@ -133,7 +149,7 @@ func TestHostLifecycleJournalCheckNeverInitializes(t *testing.T) {
 	}
 }
 func TestHostLifecycleStrictJSONRejectsBeforeComposition(t *testing.T) {
-	for _, command := range []string{"delete", "deletion-status", "policy", "policy-update"} {
+	for _, command := range []string{"delete", "deletion-status", "policy", "policy-update", "policy-share"} {
 		for i, input := range []string{`{"OwnerToken":"fixture-secret"}`, `{} {}`, strings.Repeat(" ", maxAdminInput+1)} {
 			t.Run(fmt.Sprintf("%s-%d", command, i), func(t *testing.T) {
 				called := false

@@ -109,9 +109,43 @@ const (
 	OAuthProjectScopePrefix = "project:"
 )
 
-// OAuthGrantCapabilities are the capabilities an OAuth grant may carry: those
-// of an agent client, and nothing an owner, collector or verifier holds.
+// OAuthGrantCapabilities are the capabilities an agent OAuth grant may carry:
+// those of an agent client, and nothing an owner or verifier holds.
 var OAuthGrantCapabilities = []string{"policy:read", "status:read", "retrieval:read", "evidence:read", "candidate:write", "checkpoint:write", "memory:export"}
+
+// OAuthCollectorCapabilities are the capabilities a collector OAuth grant may
+// carry. Such a grant stages evidence for `kb transfer apply`, which keeps the
+// collector and agent credentials apart, so it is its own grant: a scope that
+// asks for artifacts:write asks for nothing an agent holds alone, and only a
+// grant bound to the /v1 API may hold it.
+var OAuthCollectorCapabilities = []string{"policy:read", "status:read", "artifacts:write"}
+
+// oauthCollectorOnly marks the capability that makes a grant a collector's.
+const oauthCollectorOnly = "artifacts:write"
+
+// Collector reports whether the scope asks for a collector grant.
+func (s OAuthScope) Collector() bool {
+	return slices.Contains(s.Capabilities, oauthCollectorOnly)
+}
+
+// OAuthCapability reports whether c may appear in any OAuth scope.
+func OAuthCapability(c string) bool {
+	return slices.Contains(OAuthGrantCapabilities, c) || slices.Contains(OAuthCollectorCapabilities, c)
+}
+
+// oneRole reports whether every capability fits the grant's single role: a
+// collector scope holds collector capabilities only.
+func (s OAuthScope) oneRole() bool {
+	if !s.Collector() {
+		return true
+	}
+	for _, c := range s.Capabilities {
+		if !slices.Contains(OAuthCollectorCapabilities, c) {
+			return false
+		}
+	}
+	return true
+}
 
 // OAuthRequestStatus is where a grant request stands.
 type OAuthRequestStatus string
@@ -133,17 +167,17 @@ type OAuthScope struct {
 // owner. The browser cookie and the authorization code are kept only as
 // SHA-256 digests.
 type OAuthRequest struct {
-	ID            string             `json:"id"`
-	ApprovalCode  string             `json:"approval_code"`
-	ClientID      string             `json:"client_id"`
-	ClientName    string             `json:"client_name"`
-	RedirectURI   string             `json:"redirect_uri"`
-	State         string             `json:"-"`
-	CodeChallenge string             `json:"-"`
-	Requested     OAuthScope         `json:"requested"`
+	ID            string     `json:"id"`
+	ApprovalCode  string     `json:"approval_code"`
+	ClientID      string     `json:"client_id"`
+	ClientName    string     `json:"client_name"`
+	RedirectURI   string     `json:"redirect_uri"`
+	State         string     `json:"-"`
+	CodeChallenge string     `json:"-"`
+	Requested     OAuthScope `json:"requested"`
 	// Resource is the one endpoint the grant's tokens will reach:
 	// OAuthResourceMCP or OAuthResourceAPI. The owner sees it before approving.
-	Resource string             `json:"resource"`
+	Resource      string             `json:"resource"`
 	Status        OAuthRequestStatus `json:"status"`
 	Granted       OAuthScope         `json:"granted"`
 	GrantTTL      time.Duration      `json:"-"`
@@ -179,14 +213,14 @@ func ParseOAuthScope(raw string) (OAuthScope, error) {
 			}
 			continue
 		}
-		if !slices.Contains(OAuthGrantCapabilities, token) {
+		if !OAuthCapability(token) {
 			return OAuthScope{}, ErrInvalidInput
 		}
 		if !slices.Contains(scope.Capabilities, token) {
 			scope.Capabilities = append(scope.Capabilities, token)
 		}
 	}
-	if len(scope.Projects) > 50 {
+	if len(scope.Projects) > 50 || !scope.oneRole() {
 		return OAuthScope{}, ErrInvalidInput
 	}
 	return scope, nil
@@ -202,15 +236,20 @@ func (s OAuthScope) String() string {
 }
 
 // Within reports whether grant asks for nothing beyond s. An empty side of the
-// request leaves that side to the owner.
+// request leaves that side to the owner, except that a collector grant needs a
+// request that asked for artifacts:write itself: the owner never turns an
+// agent's request into a collector's.
 func (s OAuthScope) Within(grant OAuthScope) bool {
+	if !grant.oneRole() || (grant.Collector() && !s.Collector()) {
+		return false
+	}
 	for _, p := range grant.Projects {
 		if len(s.Projects) > 0 && !slices.Contains(s.Projects, p) {
 			return false
 		}
 	}
 	for _, c := range grant.Capabilities {
-		if !slices.Contains(OAuthGrantCapabilities, c) || (len(s.Capabilities) > 0 && !slices.Contains(s.Capabilities, c)) {
+		if !OAuthCapability(c) || (len(s.Capabilities) > 0 && !slices.Contains(s.Capabilities, c)) {
 			return false
 		}
 	}

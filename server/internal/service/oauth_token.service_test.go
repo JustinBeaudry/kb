@@ -488,3 +488,82 @@ func TestOAuthCodeWhoseRegistrationIsGoneIsSpentAndCreatesNothing(t *testing.T) 
 		assert.True(t, r.CodeUsed, "the code is spent all the same")
 	}
 }
+
+// collectorCode authorizes scope over resource and approves grant, returning
+// the approval error and, on success, the code.
+func (f *tokenFlow) collectorCode(resource, scope string, grant domain.OAuthScope) (string, error) {
+	in := f.input()
+	in.Resource, in.Scope, in.CodeChallenge = resource, scope, challenge(testVerifier)
+	a, err := f.svc.Authorize(f.t.Context(), in)
+	if err != nil {
+		return "", err
+	}
+	if _, err := f.svc.ApproveHost(f.t.Context(), a.Request.ApprovalCode, grant, time.Hour); err != nil {
+		return "", err
+	}
+	poll, err := f.svc.Poll(f.t.Context(), a.Request.ID, a.Cookie)
+	require.NoError(f.t, err)
+	u, err := url.Parse(poll.Redirect)
+	require.NoError(f.t, err)
+	return u.Query().Get("code"), nil
+}
+
+func TestOAuthCollectorGrantStagesEvidenceOverTheAPIOnly(t *testing.T) {
+	f := newTokenFlow(t)
+	collector := domain.OAuthScope{Projects: []string{"demo"}, Capabilities: []string{"policy:read", "artifacts:write"}}
+	code, err := f.collectorCode(testIssuer+"/v1", "project:demo policy:read artifacts:write", collector)
+	require.NoError(t, err)
+	in := f.exchangeInput(code)
+	in.Resource = testIssuer + "/v1"
+	tokens, err := f.svc.Token(t.Context(), in)
+	require.NoError(t, err)
+	p, err := f.principal(tokens.AccessToken)
+	require.NoError(t, err)
+	assert.Equal(t, domain.RoleCollector, p.Role, "the grant's capabilities name its role")
+	assert.Equal(t, []string{"policy:read", "artifacts:write"}, p.Capabilities)
+	assert.Equal(t, domain.OAuthResourceAPI, p.Resource)
+
+	refreshed, err := f.svc.Token(t.Context(), OAuthTokenInput{GrantType: "refresh_token", ClientID: "oc_client", RefreshToken: tokens.RefreshToken})
+	require.NoError(t, err)
+	p, err = f.principal(refreshed.AccessToken)
+	require.NoError(t, err)
+	assert.Equal(t, domain.RoleCollector, p.Role, "a refresh keeps the role")
+
+	// An agent grant stays an agent's.
+	code = f.approvedCodeFor(testIssuer+"/v1", time.Hour)
+	in = f.exchangeInput(code)
+	in.Resource = testIssuer + "/v1"
+	tokens, err = f.svc.Token(t.Context(), in)
+	require.NoError(t, err)
+	p, err = f.principal(tokens.AccessToken)
+	require.NoError(t, err)
+	assert.Equal(t, domain.RoleAgent, p.Role)
+}
+
+func TestOAuthCollectorGrantRefusals(t *testing.T) {
+	collector := domain.OAuthScope{Projects: []string{"demo"}, Capabilities: []string{"artifacts:write"}}
+	t.Run("MCP never asks for artifacts:write", func(t *testing.T) {
+		_, err := newTokenFlow(t).collectorCode(testIssuer+"/mcp", "project:demo artifacts:write", collector)
+		var re *OAuthRedirectError
+		require.ErrorAs(t, err, &re)
+		assert.Equal(t, "invalid_scope", re.Code)
+	})
+	t.Run("one role per request", func(t *testing.T) {
+		_, err := newTokenFlow(t).collectorCode(testIssuer+"/v1", "project:demo artifacts:write candidate:write", collector)
+		var re *OAuthRedirectError
+		require.ErrorAs(t, err, &re)
+		assert.Equal(t, "invalid_scope", re.Code)
+	})
+	t.Run("the owner never turns an agent request into a collector", func(t *testing.T) {
+		_, err := newTokenFlow(t).collectorCode(testIssuer+"/v1", "project:demo retrieval:read", collector)
+		require.ErrorIs(t, err, domain.ErrForbidden)
+	})
+	t.Run("nor a request that left capabilities to the owner", func(t *testing.T) {
+		_, err := newTokenFlow(t).collectorCode(testIssuer+"/v1", "project:demo", collector)
+		require.ErrorIs(t, err, domain.ErrForbidden)
+	})
+	t.Run("one role per grant", func(t *testing.T) {
+		_, err := newTokenFlow(t).collectorCode(testIssuer+"/v1", "project:demo artifacts:write", domain.OAuthScope{Projects: []string{"demo"}, Capabilities: []string{"artifacts:write", "candidate:write"}})
+		require.ErrorIs(t, err, domain.ErrInvalidInput)
+	})
+}

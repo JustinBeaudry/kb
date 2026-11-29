@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"slices"
+	"strconv"
 	"strings"
 	"time"
 	"unicode/utf8"
@@ -568,6 +569,31 @@ func validPolicy(p domain.Policy) bool {
 	}
 	return true
 }
+
+// ShareCandidatesHost turns candidate sharing on or off for one project,
+// keeping every other setting. A project without a policy gets the default
+// policy with sharing set. It returns the policy unchanged when sharing is
+// already as asked; otherwise the update is a compare-and-set on the revision
+// it read, so a concurrent change makes it stale rather than lost.
+func (s *LifecycleService) ShareCandidatesHost(ctx context.Context, project string, share bool) (domain.Policy, error) {
+	if domain.ValidateIDs(project) != nil {
+		return domain.Policy{}, domain.ErrInvalidInput
+	}
+	current, err := s.PolicyHost(ctx, project)
+	switch {
+	case errors.Is(err, domain.ErrForbidden):
+		current = domain.Policy{}
+	case err != nil:
+		return domain.Policy{}, err
+	case current.ShareCandidates == share:
+		return current, nil
+	}
+	next := current
+	next.ShareCandidates = share
+	next.Revision = "share-" + strconv.FormatInt(s.now().UTC().UnixNano(), 10)
+	return s.UpdatePolicyHost(ctx, project, current.Revision, next)
+}
+
 func (s *LifecycleService) UpdatePolicyHost(ctx context.Context, project, expected string, p domain.Policy) (domain.Policy, error) {
 	if domain.ValidateIDs(project) != nil || (expected != "" && domain.ValidateIDs(expected) != nil) || !validPolicy(p) || expected == p.Revision {
 		return domain.Policy{}, domain.ErrInvalidInput

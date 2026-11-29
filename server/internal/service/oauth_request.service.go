@@ -147,7 +147,12 @@ func (s *OAuthService) Authorize(ctx context.Context, in OAuthAuthorizeInput) (O
 	}
 	scope, err := domain.ParseOAuthScope(in.Scope)
 	if err != nil {
-		return OAuthAuthorization{}, redirectErr("invalid_scope", "scope holds project:<id> entries and agent capabilities only.")
+		return OAuthAuthorization{}, redirectErr("invalid_scope", "scope holds project:<id> entries and either agent capabilities or collector capabilities (artifacts:write with policy:read or status:read).")
+	}
+	// A collector grant stages evidence over the /v1 API for an import; MCP
+	// has no use for it.
+	if scope.Collector() && resource != domain.OAuthResourceAPI {
+		return OAuthAuthorization{}, redirectErr("invalid_scope", "artifacts:write is granted only for kb's /v1 API.")
 	}
 	cookie := rand.Text()
 	var out OAuthAuthorization
@@ -365,7 +370,7 @@ func (s *OAuthService) decideHost(ctx context.Context, raw string, status domain
 			}
 			grant.Projects = []string{project}
 		}
-		if status == domain.OAuthRequestApproved && !req.Requested.Within(grant) {
+		if status == domain.OAuthRequestApproved && (!req.Requested.Within(grant) || (grant.Collector() && req.Resource != domain.OAuthResourceAPI)) {
 			return domain.ErrForbidden
 		}
 		if err := s.repo.DecideRequest(ctx, tx, req.ID, status, grant, ttl, now); err != nil {

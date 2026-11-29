@@ -23,6 +23,7 @@ type hostLifecycle interface {
 	DeletionStatusHost(context.Context, string) (domain.DeletionReceipt, error)
 	PolicyHost(context.Context, string) (domain.Policy, error)
 	UpdatePolicyHost(context.Context, string, string, domain.Policy) (domain.Policy, error)
+	ShareCandidatesHost(context.Context, string, bool) (domain.Policy, error)
 	InitializeJournalHost(context.Context) (domain.JournalBarrier, error)
 	CheckJournalHost(context.Context) (domain.JournalBarrier, error)
 }
@@ -48,7 +49,11 @@ type lifecycleInput struct {
 	selection domain.DeleteSelection
 	status    struct{ ID string }
 	project   struct{ ProjectID string }
-	policy    struct {
+	share     struct {
+		ProjectID string
+		Share     bool
+	}
+	policy struct {
 		ProjectID, ExpectedRevision string
 		Policy                      domain.Policy
 	}
@@ -56,7 +61,7 @@ type lifecycleInput struct {
 
 func lifecycleCommand(command string) bool {
 	switch command {
-	case "delete", "deletion-status", "policy", "policy-update", "journal-init", "journal-check":
+	case "delete", "deletion-status", "policy", "policy-update", "policy-share", "journal-init", "journal-check":
 		return true
 	default:
 		return false
@@ -71,6 +76,8 @@ func (input *lifecycleInput) target(command string) any {
 		return &input.status
 	case "policy":
 		return &input.project
+	case "policy-share":
+		return &input.share
 	default:
 		return &input.policy
 	}
@@ -107,6 +114,8 @@ func runLifecycle(ctx context.Context, command string, preview bool, input lifec
 		result, err = host.PolicyHost(ctx, input.project.ProjectID)
 	case "policy-update":
 		result, err = host.UpdatePolicyHost(ctx, input.policy.ProjectID, input.policy.ExpectedRevision, input.policy.Policy)
+	case "policy-share":
+		result, err = host.ShareCandidatesHost(ctx, input.share.ProjectID, input.share.Share)
 	case "journal-init":
 		result, err = host.InitializeJournalHost(ctx)
 	case "journal-check":

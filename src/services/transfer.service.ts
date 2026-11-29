@@ -13,7 +13,10 @@ export type ExportScope = { project_id: string; task_id?: string; session_id?: s
 export type ImportSelection = {
   vaultPath: string;
   scope: TransferScope;
-  fileIds: string[];
+  /** Explicit vault file IDs, or "all": every safe file of an included kind,
+   * except the pages kb generates (KB.md, index.md, log.md at the root) and
+   * copies in a folder vault-sync owns. */
+  fileIds: string[] | "all";
   /** Raw and session sources are never read unless explicitly included. */
   includeRaw?: boolean;
   includeSessions?: boolean;
@@ -135,6 +138,20 @@ export function validScope(s: unknown, task: boolean): boolean {
   if (Object.keys(v).some((k) => !["project_id", "task_id", "session_id"].includes(k))) return false;
   return opaque(v.project_id) && (task ? opaque(v.task_id) : v.task_id === undefined || opaque(v.task_id)) && (v.session_id === undefined || opaque(v.session_id));
 }
+function validSelection(ids: unknown): ids is string[] {
+  return Array.isArray(ids) && ids.length > 0 && ids.length <= MAX_SELECTION && ids.every((id) => typeof id === "string") && new Set(ids).size === ids.length;
+}
+/** Pages kb writes itself at a vault's root; they hold no knowledge of their own. */
+const GENERATED_PAGES = new Set(["KB.md", "index.md", "log.md"]);
+/** The IDs --select all names: safe files of an included kind, never a page kb
+ * generates or a copy vault-sync wrote. Raw and session files still need
+ * their own flag. */
+export function selectAll(entries: VaultEntry[], includeRaw: boolean, includeSessions: boolean): string[] {
+  return entries
+    .filter((e) => !e.unsafe && !e.synced && !GENERATED_PAGES.has(e.id))
+    .filter((e) => e.kind === "curated" || (e.kind === "raw" && includeRaw) || (e.kind === "session" && includeSessions))
+    .map((e) => e.id);
+}
 function importClaimID(scope: TransferScope, fileID: string, digest: string): string {
   return "import-" + sha256(canonicalJSON(["kb-import-1", scope.project_id, scope.task_id, scope.session_id ?? "", fileID, digest])).slice(0, 48);
 }
@@ -217,7 +234,7 @@ export class TransferService {
    * eligible files; raw/session content requires explicit inclusion. */
   async preview(selection: ImportSelection): Promise<Result<ImportManifest, TransferError>> {
     const s = selection;
-    if (!s || typeof s.vaultPath !== "string" || s.vaultPath.length === 0 || !validScope(s.scope, true) || !Array.isArray(s.fileIds) || s.fileIds.length === 0 || s.fileIds.length > MAX_SELECTION || !s.fileIds.every((id) => typeof id === "string") || new Set(s.fileIds).size !== s.fileIds.length) return fail("invalid_input");
+    if (!s || typeof s.vaultPath !== "string" || s.vaultPath.length === 0 || !validScope(s.scope, true) || (s.fileIds !== "all" && !validSelection(s.fileIds))) return fail("invalid_input");
     const vault = this.vaults(s.vaultPath);
     if (!vault.ok) return fail("vault_unavailable");
     const policy = await this.currentPolicy(s.scope.project_id);
@@ -225,10 +242,12 @@ export class TransferService {
     const inventory = await vault.value.inventory();
     if (!inventory.ok) return fail("vault_unavailable");
     const entries = new Map<string, VaultEntry>(inventory.value.map((e) => [e.id, e]));
+    const fileIds = s.fileIds === "all" ? selectAll(inventory.value, !!s.includeRaw, !!s.includeSessions) : s.fileIds;
+    if (!validSelection(fileIds)) return fail("invalid_input");
     const items: ManifestItem[] = [], omissions: Omission[] = [];
     const seen = new Set<string>();
     const scope: TransferScope = { project_id: s.scope.project_id, task_id: s.scope.task_id, ...(s.scope.session_id ? { session_id: s.scope.session_id } : {}) };
-    for (const id of [...s.fileIds].sort()) {
+    for (const id of [...fileIds].sort()) {
       const entry = entries.get(id);
       const omit = (reason: OmissionReason) => omissions.push({ file_id: id, reason });
       if (!entry) { omit("not_found"); continue; }
