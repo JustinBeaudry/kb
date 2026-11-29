@@ -12,6 +12,11 @@ kb-supervisor status
 kb-supervisor backup --id backup-20261031-001
 ```
 
+A Railway SSH shell opens as root. Prefix each operator command with
+`setpriv --reuid=7474 --regid=7474 --clear-groups`, because the socket answers
+only its owner. Run as another user, a command prints `supervisor_wrong_user`
+with the exact prefix to use.
+
 Use a unique bounded opaque ID containing only letters, digits, dash or
 underscore. Keep the ID when diagnosing a lost response. Inspect `status`
 before retrying. A completed retry returns the recorded result. A failed

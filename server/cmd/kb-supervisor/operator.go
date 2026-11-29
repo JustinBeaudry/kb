@@ -198,6 +198,14 @@ func serveOperator(ctx context.Context, listener *net.UnixListener, runner opera
 		}()
 	}
 }
+
+// wrongUserError reports that the operator command ran as a user other than
+// the socket's owner, so the operator can rerun it as the runtime user.
+type wrongUserError struct{ uid, gid uint32 }
+
+func (e wrongUserError) Error() string { return domain.ErrForbidden.Error() }
+func (e wrongUserError) Unwrap() error { return domain.ErrForbidden }
+
 func callOperator(ctx context.Context, path string, r operatorRequest, stdout io.Writer) error {
 	// Check the named socket before dialing, then authenticate the connected peer.
 	resolved, e := filepath.EvalSymlinks(filepath.Dir(path))
@@ -209,8 +217,11 @@ func callOperator(ctx context.Context, path string, r operatorRequest, stdout io
 		return domain.ErrUnavailable
 	}
 	stat, ok := info.Sys().(*syscall.Stat_t)
-	if !ok || stat.Uid != uint32(os.Geteuid()) || info.Mode()&os.ModeSocket == 0 || info.Mode().Perm() != 0600 {
+	if !ok || info.Mode()&os.ModeSocket == 0 || info.Mode().Perm() != 0600 {
 		return domain.ErrForbidden
+	}
+	if stat.Uid != uint32(os.Geteuid()) {
+		return wrongUserError{uid: stat.Uid, gid: stat.Gid}
 	}
 	dialer := net.Dialer{}
 	connection, e := dialer.DialContext(ctx, "unix", path)

@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"flag"
+	"fmt"
 	"io"
 	"log/slog"
 	"net/http"
@@ -24,11 +25,22 @@ import (
 func main() {
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
-	if run(ctx, os.Args[1:], os.Stdout) != nil {
-		_, _ = io.WriteString(os.Stderr, "supervisor_unavailable: inspect protected status and docs/runbooks/recovery.md\n")
+	if err := run(ctx, os.Args[1:], os.Stdout); err != nil {
+		_, _ = io.WriteString(os.Stderr, failureLine(err))
 		os.Exit(1)
 	}
 }
+
+// failureLine names the cause an operator can act on. Running as root is the
+// common mistake on a Railway SSH shell, so it gets the exact command shape.
+func failureLine(err error) string {
+	var wrong wrongUserError
+	if errors.As(err, &wrong) {
+		return fmt.Sprintf("supervisor_wrong_user: run as the graph runtime user: setpriv --reuid=%d --regid=%d --clear-groups kb-supervisor COMMAND\n", wrong.uid, wrong.gid)
+	}
+	return "supervisor_unavailable: inspect protected status and docs/runbooks/recovery.md\n"
+}
+
 func run(ctx context.Context, args []string, stdout io.Writer) error {
 	for _, arg := range args {
 		if arg == "--help" || arg == "-h" || arg == "help" {
