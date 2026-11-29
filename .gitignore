@@ -24,3 +24,10 @@ knowledge/sessions/
 knowledge/raw/
 docs/plans/_unredacted-local/
 __pycache__/
+
+# Go binaries built with `go build ./cmd/<name>` inside server/.
+/server/kb-admin
+/server/kb-mcp
+/server/kb-supervisor
+/server/server
+/server/worker
