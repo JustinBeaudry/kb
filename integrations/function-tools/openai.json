@@ -376,7 +376,7 @@
   },
   {
     "function": {
-      "description": "Call this before you stop or hand off, so the next session or agent can resume the task. Write this client's task checkpoint (task state, not verified knowledge). Writes require a server-advertised revision bound and enough budget for the full revision receipt; otherwise no write is attempted. If the receipt is lost, the error is unknown_outcome: the write may have committed, so reread the checkpoint before retrying with expected_revision.",
+      "description": "Call this before you stop, so a later session using this same client credential can resume the task; checkpoints are private to the client that wrote them. Write this client's task checkpoint (task state, not verified knowledge). Writes require a server-advertised revision bound and enough budget for the full revision receipt; otherwise no write is attempted. If the receipt is lost, the error is unknown_outcome: the write may have committed, so reread the checkpoint before retrying with expected_revision.",
       "name": "memory_checkpoint",
       "parameters": {
         "additionalProperties": false,
