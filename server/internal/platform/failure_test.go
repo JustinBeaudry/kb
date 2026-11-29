@@ -69,3 +69,15 @@ func TestTheMaintenanceWaitReachesLogs(t *testing.T) {
 	assert.Contains(t, logs, `"waited_ms":900000`)
 	assert.NotContains(t, logs, `"waited_ms":-1`)
 }
+
+func TestWorkerReadyReachesLogs(t *testing.T) {
+	var out bytes.Buffer
+	telemetry, err := NewTelemetry(&out, "worker")
+	require.NoError(t, err)
+	telemetry.Logger().Info("worker_ready", "attempt", int64(2), "waited_ms", int64(1500))
+	require.NoError(t, telemetry.Shutdown(t.Context()))
+	logs := out.String()
+	assert.Contains(t, logs, `"msg":"worker_ready"`)
+	assert.Contains(t, logs, `"attempt":2`)
+	assert.Contains(t, logs, `"waited_ms":1500`)
+}
