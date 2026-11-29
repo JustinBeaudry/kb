@@ -137,7 +137,8 @@ export class FileSyncFolder implements SyncFolder {
     try {
       // Open without following a link and check the opened file itself, so
       // nothing swapped in between a check and the read is ever read.
-      const fd = openSync(target, constants.O_RDONLY | constants.O_NOFOLLOW);
+      // O_NONBLOCK keeps a FIFO from blocking the open before fstat rejects it.
+      const fd = openSync(target, constants.O_RDONLY | constants.O_NOFOLLOW | constants.O_NONBLOCK);
       try {
         if (!fstatSync(fd).isFile()) throw Object.assign(new Error("not a regular file"), { code: "EUNSAFE" });
         return readFileSync(fd, "utf8");

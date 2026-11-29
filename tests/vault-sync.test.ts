@@ -204,6 +204,17 @@ describe("vault-sync", () => {
     expect(readdirSync(elsewhere)).toEqual([]);
   });
 
+  test("refuses a FIFO planted at a page without blocking on it", async () => {
+    const out = join(temp(), "kb");
+    await sync(new PagedExports(pages([claim("a", "One")]))).sync(scope, out);
+    const [page] = files(out);
+    const target = join(out, "claims", page!);
+    rmSync(target);
+    expect(Bun.spawnSync(["mkfifo", target]).exitCode).toBe(0);
+    const result = await sync(new PagedExports(pages([claim("a", "One")]))).sync(scope, out);
+    expect(result.ok).toBe(false);
+  });
+
   test("a tampered state file cannot make the sync delete outside its pages", async () => {
     const out = join(temp(), "kb");
     await sync(new PagedExports(pages([claim("a", "One")]))).sync(scope, out);
