@@ -34,3 +34,18 @@ export function moveFileAtomic(from: string, to: string): void {
     unlinkSync(from);
   }
 }
+
+/**
+ * Create a file only if nothing exists at path, in one step (O_CREAT|O_EXCL),
+ * so a file or symlink that appears after a check is never written through.
+ * Returns false when something is already there.
+ */
+export function createFileExclusive(path: string, content: string): boolean {
+  try {
+    writeFileSync(path, content, { flag: "wx" });
+    return true;
+  } catch (err) {
+    if ((err as NodeJS.ErrnoException).code === "EEXIST") return false;
+    throw err;
+  }
+}

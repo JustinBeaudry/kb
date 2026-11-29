@@ -1,5 +1,5 @@
 import { randomBytes } from "node:crypto";
-import { linkSync, lstatSync, mkdirSync, readdirSync, readFileSync, renameSync, rmdirSync, statSync, unlinkSync, writeFileSync } from "node:fs";
+import { closeSync, constants, fstatSync, linkSync, lstatSync, mkdirSync, openSync, readdirSync, readFileSync, renameSync, rmdirSync, statSync, unlinkSync, writeFileSync } from "node:fs";
 import { hostname } from "node:os";
 import { join } from "node:path";
 import type { Result } from "../capture/types";
@@ -135,11 +135,19 @@ export class FileSyncFolder implements SyncFolder {
   /** Returns the current content of a regular file, undefined when absent. */
   private existing(target: string): string | undefined {
     try {
-      const stat = lstatSync(target);
-      if (!stat.isFile()) throw Object.assign(new Error("not a regular file"), { code: "EUNSAFE" });
-      return readFileSync(target, "utf8");
+      // Open without following a link and check the opened file itself, so
+      // nothing swapped in between a check and the read is ever read.
+      const fd = openSync(target, constants.O_RDONLY | constants.O_NOFOLLOW);
+      try {
+        if (!fstatSync(fd).isFile()) throw Object.assign(new Error("not a regular file"), { code: "EUNSAFE" });
+        return readFileSync(fd, "utf8");
+      } finally {
+        closeSync(fd);
+      }
     } catch (e) {
       if (errno(e) === "ENOENT") return undefined;
+      // O_NOFOLLOW refuses a link at the target; report it as unsafe.
+      if (errno(e) === "ELOOP") throw Object.assign(new Error("not a regular file"), { code: "EUNSAFE" });
       throw e;
     }
   }
