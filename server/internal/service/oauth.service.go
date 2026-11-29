@@ -92,6 +92,9 @@ func (s *OAuthService) Register(ctx context.Context, in OAuthRegistrationInput) 
 // client ID metadata document. Only public clients using the authorization
 // code grant are accepted. It returns the redirect URIs without duplicates
 // and the trimmed client name.
+// maxOAuthGrantTypes bounds the grant types a client may list.
+const maxOAuthGrantTypes = 16
+
 func validClientMetadata(in OAuthRegistrationInput, maxURIs int) ([]string, string, error) {
 	if len(in.RedirectURIs) == 0 || len(in.RedirectURIs) > maxURIs {
 		return nil, "", domain.ErrInvalidRedirectURI
@@ -113,10 +116,12 @@ func validClientMetadata(in OAuthRegistrationInput, maxURIs int) ([]string, stri
 	if in.TokenEndpointAuthMethod != "" && in.TokenEndpointAuthMethod != "none" {
 		return nil, "", domain.ErrInvalidClientMetadata
 	}
-	for _, g := range in.GrantTypes {
-		if g != "authorization_code" && g != "refresh_token" {
-			return nil, "", domain.ErrInvalidClientMetadata
-		}
+	// kb serves only authorization_code and refresh_token. A client may list
+	// grants it uses with other servers, as Claude's published metadata lists
+	// jwt-bearer; kb ignores those, since its token endpoint refuses them, but
+	// still requires the code grant it does serve.
+	if len(in.GrantTypes) > maxOAuthGrantTypes {
+		return nil, "", domain.ErrInvalidClientMetadata
 	}
 	if len(in.GrantTypes) > 0 && !slices.Contains(in.GrantTypes, "authorization_code") {
 		return nil, "", domain.ErrInvalidClientMetadata
