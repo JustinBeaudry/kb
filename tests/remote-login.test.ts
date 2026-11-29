@@ -5,7 +5,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { createRemoteCommand } from "../src/commands/remote";
 import { RemoteCredentials } from "../src/gateways/remote-credentials";
-import { challengeFor, type OAuthRecord } from "../src/gateways/remote-oauth";
+import { challengeFor, smallJSON, type OAuthRecord } from "../src/gateways/remote-oauth";
 import { login, loopbackCallback, type Callback, type LoginDependencies } from "../src/services/remote-login.service";
 import { profileAccount } from "../src/services/remote.service";
 
@@ -205,4 +205,15 @@ test("kb remote login saves the grant for the profile and origin", async () => {
     await runCommand(command, { rawArgs: ["status", "--profile", "p", "--endpoint", origin, "--scope", "x"] });
     expect(JSON.parse(err).error.detail).toBe("--scope is only for login.");
   } finally { process.stdout.write = originalOut; process.stderr.write = originalErr; process.exitCode = previous ?? 0; }
+});
+
+test("an OAuth response body stops being read once it passes the limit", async () => {
+  let pulls = 0;
+  const endless = new ReadableStream<Uint8Array>({
+    pull(controller) { pulls++; controller.enqueue(new Uint8Array(4096).fill(0x20)); },
+  });
+  await expect(smallJSON(new Response(endless), 16384)).rejects.toThrow("response too large");
+  expect(pulls).toBeLessThan(10);
+  await expect(smallJSON(new Response("x".repeat(10), { headers: { "content-length": "999999" } }), 16384)).rejects.toThrow("response too large");
+  expect(await smallJSON(new Response(JSON.stringify({ ok: 1 })))).toEqual({ ok: 1 });
 });

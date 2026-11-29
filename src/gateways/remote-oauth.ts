@@ -24,11 +24,29 @@ export function parseOAuthRecord(raw: string | null): OAuthRecord | null {
 export type Fetch = (input: string, init?: RequestInit) => Promise<Response>;
 export type TokenResult = { ok: true; value: { access: string; refresh: string; expiresIn: number } } | { ok: false; error: "invalid_grant" | "unavailable" };
 
-/** Reads a small JSON body, refusing anything larger than limit bytes. */
+/** Reads a small JSON body, refusing anything larger than limit bytes. The
+ * body is read a chunk at a time and the read stops once the limit is
+ * passed, so an endless or huge response cannot fill the command's memory. */
 export async function smallJSON(response: Response, limit = 16384): Promise<unknown> {
-  const text = await response.text();
-  if (Buffer.byteLength(text) > limit) throw Error("response too large");
-  return JSON.parse(text);
+  const declared = Number(response.headers.get("content-length") ?? "");
+  const reader = response.body?.getReader();
+  if (Number.isFinite(declared) && declared > limit) {
+    await reader?.cancel().catch(() => {});
+    throw Error("response too large");
+  }
+  const chunks: Uint8Array[] = [];
+  let size = 0;
+  for (;;) {
+    const next = reader ? await reader.read() : { done: true as const, value: undefined };
+    if (next.done) break;
+    size += next.value.byteLength;
+    if (size > limit) {
+      await reader?.cancel().catch(() => {});
+      throw Error("response too large");
+    }
+    chunks.push(next.value);
+  }
+  return JSON.parse(Buffer.concat(chunks).toString("utf8"));
 }
 
 /** Posts to kb's token endpoint. Only 64-hex tokens are accepted back. */
