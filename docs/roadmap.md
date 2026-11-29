@@ -46,7 +46,7 @@ Status as of 2026-11-29. Items are in priority order within each tier. Linear tr
 ## Tier 2: retrieval quality
 
 1. Seed production with real project knowledge and run the APP-15 usefulness trial on it.
-2. Act on the APP-17 follow-on: why agents skip memory tools, and whether tool descriptions or orientation fix it. The follow-on found that a short purpose-first guide led agents to call kb while a long mechanism-first one did not, so every MCP and function tool now opens with one sentence on when to call it. Measuring whether that raises tool use is next.
+2. Act on the APP-17 follow-on: why agents skip memory tools, and whether tool descriptions or orientation fix it. The follow-on found that a short purpose-first guide led agents to call kb while a long mechanism-first one did not, so every MCP and function tool now opens with one sentence on when to call it. The access audit trail now counts remote MCP calls per tool (`mcp:memory_orient` and so on), so tool use can be measured on real traffic once production holds knowledge.
 3. Add semantic recall only if the evaluations show lexical and graph retrieval missing answers, and only inside the existing budget and citation contract.
 
 ## Tier 2: recovery beyond one drill

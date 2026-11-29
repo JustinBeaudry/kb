@@ -49,6 +49,10 @@ type MCPServer struct {
 	// transportGaps are appended to memory_status capability gaps. The stdio
 	// bridge cannot tell whether the server it talks to offers remote MCP.
 	transportGaps []string
+	// toolCalled, when set, is told about each call of a known tool after it
+	// runs, and whether it was allowed. Remote MCP uses it to count tool use in
+	// the access audit trail.
+	toolCalled func(ctx context.Context, tool, projectID string, allowed bool)
 }
 
 func NewMCPServer(retrieval RetrievalReader, memory CandidateWriter, checkpoints CheckpointWriter, status StatusReader) *MCPServer {
@@ -281,7 +285,7 @@ func (s *MCPServer) handleOne(ctx context.Context, trimmed []byte) ([]byte, bool
 		if err := json.Unmarshal(request.Params, &params); err != nil {
 			return failure(request.ID, mcpInvalidParams, "Invalid tool call."), true
 		}
-		frame, err := s.call(ctx, request.ID, params.Name, params.Arguments)
+		frame, err := s.countedCall(ctx, request.ID, params.Name, params.Arguments)
 		if err != nil {
 			return failure(request.ID, mcpInvalidParams, "Unknown tool or invalid arguments."), true
 		}
@@ -290,6 +294,44 @@ func (s *MCPServer) handleOne(ctx context.Context, trimmed []byte) ([]byte, bool
 		return failure(request.ID, mcpMethodNotFound, "Method not found."), true
 	}
 	return encode(rpcResponse{JSONRPC: "2.0", ID: request.ID, Result: result}), true
+}
+
+// mcpToolNames is the closed set of tools whose calls are counted. A name
+// outside it is never recorded, so a client cannot write arbitrary
+// capability strings into the audit trail.
+var mcpToolNames = []string{"memory_orient", "memory_search", "memory_fetch", "memory_submit_candidate", "memory_checkpoint", "memory_status"}
+
+// countedCall runs one tool call and, for a known tool, reports it with the
+// project its arguments name, if any. A call counts as allowed only when it
+// answered with a result: its arguments were valid, nothing it authorized was
+// refused and it returned no error. Only project_id is read here; the call
+// itself validates every argument.
+func (s *MCPServer) countedCall(ctx context.Context, id json.RawMessage, name string, raw json.RawMessage) ([]byte, error) {
+	if s.toolCalled == nil || !slices.Contains(mcpToolNames, name) {
+		return s.call(ctx, id, name, raw)
+	}
+	var frame []byte
+	var err error
+	denied := domain.ObserveWithin(ctx, func(ctx context.Context) {
+		frame, err = s.call(ctx, id, name, raw)
+	})
+	var a struct {
+		ProjectID string `json:"project_id"`
+	}
+	_ = json.Unmarshal(raw, &a)
+	s.toolCalled(ctx, name, a.ProjectID, err == nil && !denied && !errorFrame(frame))
+	return frame, err
+}
+
+// errorFrame reports whether a tool response carries an error rather than a
+// result. A service can refuse before it records any decision, such as a
+// missing capability, and a stale continuation is refused before any service
+// runs, so the response itself decides too.
+func errorFrame(frame []byte) bool {
+	var response struct {
+		Result toolResult `json:"result"`
+	}
+	return json.Unmarshal(frame, &response) != nil || response.Result.IsError
 }
 
 // validRequestID accepts JSON-RPC string, number and null IDs (fractional
