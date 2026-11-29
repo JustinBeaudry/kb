@@ -357,10 +357,10 @@ func (f *fakeHostAccess) ListHost(_ context.Context, q domain.AccessQuery) (doma
 func TestHostAdminAccessPrintsRollups(t *testing.T) {
 	f := &fakeHostAccess{}
 	var out bytes.Buffer
-	require.NoError(t, runAdmin(t.Context(), []string{"access", "--client-id", "agent", "--since", "2026-11-01", "--limit", "5"}, &out, strings.NewReader(""), func(context.Context, bool) (administration, func(), error) {
+	require.NoError(t, runAdmin(t.Context(), []string{"access", "--client-id", "agent", "--capability", "mcp:", "--since", "2026-11-01", "--limit", "5"}, &out, strings.NewReader(""), func(context.Context, bool) (administration, func(), error) {
 		return administration{access: f, recovery: &fakeHostRecovery{}}, func() {}, nil
 	}))
-	assert.Equal(t, domain.AccessQuery{ClientID: "agent", Since: "2026-11-01", Limit: 5}, f.query)
+	assert.Equal(t, domain.AccessQuery{ClientID: "agent", Capability: "mcp:", Since: "2026-11-01", Limit: 5}, f.query)
 	assert.Contains(t, out.String(), `"capability":"retrieval:read"`)
 	assert.Contains(t, out.String(), `"next":"next"`)
 

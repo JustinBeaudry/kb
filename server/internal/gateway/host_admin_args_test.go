@@ -52,9 +52,9 @@ func TestChildArgumentsForCredentialCommands(t *testing.T) {
 }
 
 func TestChildArgumentsForAccessAudit(t *testing.T) {
-	args, err := childArguments(domain.HostAdminRequest{Version: 1, Action: "access", Options: domain.HostAdminOptions{ClientID: "agent", Since: "2026-11-01", Limit: 50, After: "cursor"}})
+	args, err := childArguments(domain.HostAdminRequest{Version: 1, Action: "access", Options: domain.HostAdminOptions{ClientID: "agent", Capability: "mcp:", Since: "2026-11-01", Limit: 50, After: "cursor"}})
 	require.NoError(t, err)
-	assert.Equal(t, []string{"access", "--client-id", "agent", "--since", "2026-11-01", "--limit", "50", "--after", "cursor"}, args)
+	assert.Equal(t, []string{"access", "--client-id", "agent", "--capability", "mcp:", "--since", "2026-11-01", "--limit", "50", "--after", "cursor"}, args)
 	args, err = childArguments(domain.HostAdminRequest{Version: 1, Action: "access"})
 	require.NoError(t, err)
 	assert.Equal(t, []string{"access"}, args)

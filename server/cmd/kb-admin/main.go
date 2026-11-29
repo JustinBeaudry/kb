@@ -58,10 +58,12 @@ only a request you started, for the address you expect. The grant may narrow
 the projects and capabilities the app asked for, never widen them; agent
 capabilities only. --ttl is a Go duration up to 2160h (90 days), default 720h.
 kb-admin list [--limit 50] [--after ID]
-kb-admin access [--client-id ID] [--project PROJECT] [--since YYYY-MM-DD] [--limit 100] [--after CURSOR]
+kb-admin access [--client-id ID] [--project PROJECT] [--capability CAP] [--since YYYY-MM-DD] [--limit 100] [--after CURSOR]
 Prints the access audit trail: per client, project, capability and UTC day, how
 many requests were allowed and denied, and when the first and last came. A
-project of "*" means one the client was never granted. The default window is
+project of "*" means one the client was never granted. A --capability ending in
+":" matches every capability under it, so --capability mcp: shows remote MCP
+tool use. The default window is
 the last 30 days; rollups are kept for 400 days. Pass next as --after to page.
 kb-admin verify [--preview] [--input PATH|-]
 kb-admin reject [--preview] [--input PATH|-]
@@ -256,7 +258,7 @@ func runAdminRouted(ctx context.Context, args []string, output io.Writer, stdin 
 	}
 	flags := flag.NewFlagSet(command, flag.ContinueOnError)
 	flags.SetOutput(io.Discard)
-	var ownerID, key, project, role, capabilities, clientID, after, inputPath, ttlText, since, code, signer string
+	var ownerID, key, project, role, capabilities, capability, clientID, after, inputPath, ttlText, since, code, signer string
 	var fd, limit int
 	var preview bool
 	switch command {
@@ -295,6 +297,7 @@ func runAdminRouted(ctx context.Context, args []string, output io.Writer, stdin 
 	case "access":
 		flags.StringVar(&clientID, "client-id", "", "only this client")
 		flags.StringVar(&project, "project", "", "only this project")
+		flags.StringVar(&capability, "capability", "", "only this capability, or every capability under a prefix ending in ':'")
 		flags.StringVar(&since, "since", "", "first UTC day, YYYY-MM-DD (default 30 days ago)")
 		flags.IntVar(&limit, "limit", 100, "page size")
 		flags.StringVar(&after, "after", "", "cursor")
@@ -402,7 +405,7 @@ func runAdminRouted(ctx context.Context, args []string, output io.Writer, stdin 
 		}
 	}
 	if route != nil {
-		request := domain.HostAdminRequest{Version: 1, Action: command, Options: domain.HostAdminOptions{OwnerID: ownerID, PublicKey: key, ProjectID: project, Role: role, Capabilities: capabilities, ClientID: clientID, After: after, Limit: limit, Preview: preview, TTL: ttlText, Since: since, Code: code, Signer: signer}}
+		request := domain.HostAdminRequest{Version: 1, Action: command, Options: domain.HostAdminOptions{OwnerID: ownerID, PublicKey: key, ProjectID: project, Role: role, Capabilities: capabilities, ClientID: clientID, After: after, Limit: limit, Preview: preview, TTL: ttlText, Since: since, Code: code, Signer: signer, Capability: capability}}
 		var input any
 		switch {
 		case lifecycleCommand(command) && command != "journal-init" && command != "journal-check":
@@ -523,7 +526,7 @@ func runAdminRouted(ctx context.Context, args []string, output io.Writer, stdin 
 		if admin.access == nil {
 			return domain.ErrUnavailable
 		}
-		page, err := admin.access.ListHost(ctx, domain.AccessQuery{ClientID: clientID, ProjectID: project, Since: since, Limit: limit, After: after})
+		page, err := admin.access.ListHost(ctx, domain.AccessQuery{ClientID: clientID, ProjectID: project, Capability: capability, Since: since, Limit: limit, After: after})
 		if err != nil {
 			return err
 		}

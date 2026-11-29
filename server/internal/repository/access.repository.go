@@ -2,6 +2,7 @@ package repository
 
 import (
 	"context"
+	"strings"
 	"time"
 
 	"github.com/JustinBeaudry/kb/server/internal/domain"
@@ -66,9 +67,10 @@ SET a.allowed=a.allowed+r.allowed, a.denied=a.denied+r.denied,
 
 func (r *AccessRepository) ListAccess(ctx context.Context, tx domain.Tx, q domain.AccessQuery) ([]domain.AccessRollup, error) {
 	rows, err := r.query(ctx, tx, `MATCH (a:AccessRollup)
-WHERE a.day >= $since AND ($client = '' OR a.clientID = $client) AND ($project = '' OR a.projectID = $project) AND ($after = '' OR a.key < $after)
+WHERE a.day >= $since AND ($client = '' OR a.clientID = $client) AND ($project = '' OR a.projectID = $project)
+  AND ($capability = '' OR a.capability = $capability OR ($prefix AND a.capability STARTS WITH $capability)) AND ($after = '' OR a.key < $after)
 RETURN a.clientID, a.projectID, a.capability, a.day, a.allowed, a.denied, a.firstAt, a.lastAt
-ORDER BY a.key DESC LIMIT $limit`, map[string]any{"since": q.Since, "client": q.ClientID, "project": q.ProjectID, "after": q.After, "limit": int64(q.Limit)})
+ORDER BY a.key DESC LIMIT $limit`, map[string]any{"since": q.Since, "client": q.ClientID, "project": q.ProjectID, "capability": q.Capability, "prefix": strings.HasSuffix(q.Capability, ":"), "after": q.After, "limit": int64(q.Limit)})
 	if err != nil {
 		return nil, err
 	}
