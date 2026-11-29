@@ -1597,3 +1597,15 @@ func TestMCPWriteUnknownOutcomeTellsCallerToReconcile(t *testing.T) {
 		})
 	}
 }
+
+// The APP-17 follow-on found that agents given a long mechanism-first guide
+// never called kb, while a short purpose-first one led them to. Each tool
+// therefore opens with one short sentence saying when to call it.
+func TestMCPToolDescriptionsOpenWithWhenToCall(t *testing.T) {
+	for _, tool := range mcpTools() {
+		desc := tool["description"].(string)
+		first, _, _ := strings.Cut(desc, ". ")
+		assert.True(t, strings.HasPrefix(desc, "Call this "), "%s should open with when to call it", tool["name"])
+		assert.LessOrEqual(t, len(strings.Fields(first)), 30, "%s opening sentence is too long", tool["name"])
+	}
+}
