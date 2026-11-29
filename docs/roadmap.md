@@ -2,23 +2,24 @@
 
 Goal: kb is the memory every AI tool shares. Any agent (Claude, ChatGPT, Gemini, Codex, Cursor, Hermes and others) reads and writes the same scoped memory, people read it in Obsidian, and the service is secure enough to hold real work knowledge.
 
-Status as of 2026-11-28. Items are in priority order within each tier. Linear tracks each item in project KB (team APP).
+Status as of 2026-11-29. Items are in priority order within each tier. Linear tracks each item in project KB (team APP).
 
 ## Where kb stands
 
 - **Strong already:** scoped client credentials (256-bit bearers stored only as SHA-256 digests, revocable, expiring, limited to projects and capabilities), owner actions signed with the owner's key and never reachable by a bearer, a closed log schema that drops anything not on an allowlist, encrypted evidence with key rotation, budgeted retrieval with citations, candidate claims kept apart from verified knowledge, a per-client access audit trail, backup and restore drills, and pinned dependencies, actions and base images with vulnerability scanning and CodeQL.
-- **Any AI tool can connect:** remote MCP at `/mcp` with a bearer for Claude Code, Codex, Cursor, Gemini CLI and Hermes, and OAuth (including Claude's published client identity) for Claude, ChatGPT and other apps, each grant approved by the owner on the host. Agents without MCP get OpenAI and Gemini function definitions and typed TypeScript and Python clients.
+- **Any AI tool can connect:** remote MCP at `/mcp` with a bearer for Claude Code, Codex, Cursor, Gemini CLI and Hermes, and OAuth (including Claude's published client identity) for Claude, ChatGPT and other apps, each grant approved by the owner on the host. The kb command line signs in the same way with `kb remote login`, with a grant that reaches only the HTTP API under `/v1`. Agents without MCP get OpenAI and Gemini function definitions and typed TypeScript and Python clients.
 - **People read and correct it in Obsidian:** `vault-sync` keeps a read-only view current, and an edited page goes back as a candidate for the owner to judge.
 - **Running:** Railway project `kb-memory` (api, worker, graph, four buckets), with the three services built from GitHub at a merged commit of `main`. Deploys are still started by hand.
 - **Not yet true:** production holds no real knowledge yet; `main` deploys without waiting for CI; no Railway alerts; `main` has no branch protection.
 
 ## Tier 0: run reliably
 
-1. **Worker survives dependency restarts** (done, kb#17). Retry transient startup failures, and log the failing stage and error class from a closed vocabulary.
+1. **Worker survives dependency restarts** (done, kb#17). Retry transient startup failures, and log the failing stage and error class from a closed vocabulary. While kb is closed for maintenance the worker waits and logs `worker_waiting_for_maintenance` every 15 minutes instead of exiting, so it resumes on its own when the owner reopens kb (kb#65).
 2. **Back up after each deploy that changes the schema.** `main` is deployed. Migrations 007, 008, 010, 011 and later change the backup schema digest, so the first backup after deploying one is the new restore baseline. Keep graph deployment `5ed3e589` for restoring backups from before 007.
 3. **Deploy from CI, not from a laptop.** Connect the three services to GitHub with "wait for CI", so main deploys only after the Memory service and Security workflows pass.
 4. **Keep security patches from breaking restore** (done). Restore compares a restore-format digest of kb's backup format and the graph edition and version, not the whole tool manifest, so Go, library and base-image patch releases no longer start a restore boundary. The real-graph runtime test restores a backup on a build with a newer Go patch release and refuses one from another graph version.
-5. **Alerts.** Railway monitors on api readiness, worker restarts and backup age, matching the thresholds in `docs/runbooks/observability.md`.
+5. **Alerts.** Railway monitors on api readiness, worker restarts, backup age and `maintenance_closed`, matching the thresholds in `docs/runbooks/observability.md`. On 2026-11-28 a graph deploy left an operation's outcome unknown, and kb stayed closed for over a day before anyone looked, though the graph logged `maintenance_closed` every five minutes.
+6. **Operator commands work from a Railway shell** (done, kb#64). A Railway SSH shell opens as root, and `kb-supervisor` now drops to the socket's owner by itself, so `kb-supervisor status` and `settle` run as typed.
 
 ## Tier 1: any AI provider can share one memory
 
