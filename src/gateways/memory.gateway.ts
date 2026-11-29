@@ -55,7 +55,11 @@ function validRetrievalForRequest(value: RemoteEnvelope, input: RetrievalInput, 
   return value.chunks.every((chunk) => {
     if (chunk.passage) return false;
     if (chunk.claim_status === "verified" || chunk.claim_status === "disputed") return true;
-    return chunk.claim_status === "candidate" && mode === "working" && !!input.scope.task_id && chunk.verification_outcome === undefined && chunk.warnings.includes("unverified_task_candidate");
+    // A candidate is the task's own in working retrieval, or one of the
+    // project's shared candidates elsewhere, and is labeled unverified either way.
+    const own = mode === "working" && !!input.scope.task_id;
+    const shared = mode !== "working" && chunk.warnings.includes("unverified_shared_candidate");
+    return chunk.claim_status === "candidate" && (own || shared) && chunk.verification_outcome === undefined && chunk.warnings.includes("unverified_task_candidate");
   });
 }
 function passageOffset(cursor: string): number | null {

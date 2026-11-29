@@ -276,6 +276,8 @@ export type Policy = {
   inactive_task_retention_seconds: number;
   backup_retention_seconds: number;
   spool_limit_bytes: number;
+  /** True when the owner shares this project's task candidates with every app authorized for the project, labeled unverified. Omitted when false. */
+  share_candidates?: boolean;
 };
 
 export type PolicyResult = {

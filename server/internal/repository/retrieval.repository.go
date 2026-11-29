@@ -64,14 +64,19 @@ func (r *RetrievalRepository) Snapshot(ctx context.Context, tx domain.Tx, p doma
 	}
 	return s, nil
 }
-func (r *RetrievalRepository) Seeds(ctx context.Context, tx domain.Tx, scope domain.Scope, query string, limit int) ([]domain.ClaimRevision, error) {
+
+// Seeds selects the claim revisions a retrieval starts from. With shared set,
+// the project's task-scoped revisions from any task also compete, so a project
+// that shares candidates finds them outside their own task; EligibleShared
+// still decides which of them the caller may see.
+func (r *RetrievalRepository) Seeds(ctx context.Context, tx domain.Tx, scope domain.Scope, query string, limit int, shared bool) ([]domain.ClaimRevision, error) {
 	if limit < 1 || limit > 50 {
 		return nil, domain.ErrInvalidInput
 	}
-	params := map[string]any{"project": scope.ProjectID, "task": scope.TaskID, "limit": limit, "query": strings.ToLower(query), "exact": query}
+	params := map[string]any{"project": scope.ProjectID, "task": scope.TaskID, "limit": limit, "query": strings.ToLower(query), "exact": query, "shared": shared}
 	// Only statuses Eligible can admit compete for the seed limit; superseded,
 	// invalidated and rejected revisions would otherwise starve current heads.
-	where := `c.status IN ['candidate','verified','disputed'] AND ((c.projectID=$project AND (coalesce(c.taskID,'')='' OR c.taskID=$task)) OR EXISTS { MATCH (p:Publication {claimRevision:c.id,sharingScope:'cross_project',valid:true}) })`
+	where := `c.status IN ['candidate','verified','disputed'] AND ((c.projectID=$project AND (coalesce(c.taskID,'')='' OR c.taskID=$task OR $shared)) OR EXISTS { MATCH (p:Publication {claimRevision:c.id,sharingScope:'cross_project',valid:true}) })`
 	if strings.HasPrefix(query, "@ids:") {
 		var ids []string
 		if json.Unmarshal([]byte(strings.TrimPrefix(query, "@ids:")), &ids) != nil || len(ids) > 50 {
@@ -243,6 +248,18 @@ func (r *RetrievalRepository) sources(ctx context.Context, tx domain.Tx, claims 
 	return true, nil
 }
 func (r *RetrievalRepository) Eligible(ctx context.Context, tx domain.Tx, p domain.Principal, requested domain.Scope, ids []string) (domain.EligibilityResult, error) {
+	return r.eligible(ctx, tx, p, requested, ids, false)
+}
+
+// EligibleShared is Eligible for a project whose owner shares candidates: a
+// candidate, or a task revision automatic policy verified in place, from any
+// task of the requested project is eligible for a principal authorized for
+// that project, not only for the task's owner. Everything else is as Eligible.
+func (r *RetrievalRepository) EligibleShared(ctx context.Context, tx domain.Tx, p domain.Principal, requested domain.Scope, ids []string) (domain.EligibilityResult, error) {
+	return r.eligible(ctx, tx, p, requested, ids, true)
+}
+
+func (r *RetrievalRepository) eligible(ctx context.Context, tx domain.Tx, p domain.Principal, requested domain.Scope, ids []string, shared bool) (domain.EligibilityResult, error) {
 	if len(ids) > 50 || domain.ValidateIDs(requested.ProjectID) != nil {
 		return domain.EligibilityResult{}, domain.ErrInvalidInput
 	}
@@ -265,18 +282,28 @@ func (r *RetrievalRepository) Eligible(ctx context.Context, tx domain.Tx, p doma
 		authorized := slices.Contains(snap.Principal.ProjectIDs, c.Scope.ProjectID)
 		sameProject := c.Scope.ProjectID == requested.ProjectID
 		// A task's own candidates, and its candidates that automatic policy
-		// verified in place, stay visible only to that task's owner.
+		// verified in place, stay visible only to that task's owner, unless
+		// the project shares candidates.
 		taskVerified := c.Status == domain.ClaimVerified && c.Scope.TaskID != "" && record.valid && record.verification != nil && record.verification.Method == domain.MethodEvidencePolicy
 		if c.Status == domain.ClaimCandidate || taskVerified {
-			if !authorized || !sameProject || record.client != p.ClientID || c.Scope.TaskID == "" {
+			if !authorized || !sameProject || c.Scope.TaskID == "" {
 				continue
 			}
-			ownerRows, e := r.query(ctx, tx, `MATCH (t:TaskCheckpointOwner {projectID:$project,taskID:$task,clientID:$client}) RETURN t.clientID`, map[string]any{"project": c.Scope.ProjectID, "task": c.Scope.TaskID, "client": p.ClientID})
-			if e != nil {
-				return result, e
-			}
-			if len(ownerRows) != 1 {
-				continue
+			// A project that shares candidates shows them to every principal
+			// authorized for it; otherwise only the task's owner sees them.
+			// Sharing covers candidates only: a task-verified observation
+			// stays with its task's owner either way.
+			if !shared || taskVerified {
+				if record.client != p.ClientID {
+					continue
+				}
+				ownerRows, e := r.query(ctx, tx, `MATCH (t:TaskCheckpointOwner {projectID:$project,taskID:$task,clientID:$client}) RETURN t.clientID`, map[string]any{"project": c.Scope.ProjectID, "task": c.Scope.TaskID, "client": p.ClientID})
+				if e != nil {
+					return result, e
+				}
+				if len(ownerRows) != 1 {
+					continue
+				}
 			}
 		} else if (c.Status != domain.ClaimVerified && c.Status != domain.ClaimDisputed) || !record.valid || !record.published || c.Scope.TaskID != "" || (sameProject && !authorized) || (!sameProject && (!record.global || record.generalized == "" || c.Kind != "lesson" || c.Text != record.generalized)) {
 			continue

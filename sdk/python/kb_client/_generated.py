@@ -257,6 +257,7 @@ Policy = TypedDict("Policy", {
     "inactive_task_retention_seconds": Required[int],
     "backup_retention_seconds": Required[int],
     "spool_limit_bytes": Required[int],
+    "share_candidates": bool,
 }, total=False)
 
 PolicyResult = TypedDict("PolicyResult", {

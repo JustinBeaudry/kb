@@ -165,6 +165,8 @@ test("retrieval rejects results outside the requested mode and scope", async () 
     { name: "default evidence search candidate", operation: "search", input: base, response: resultWith(candidate) },
     { name: "default orientation candidate", operation: "orient", input: base, response: resultWith(candidate) },
     { name: "evidence mode candidate", operation: "orient", input: { ...base, mode: "evidence" }, response: resultWith(candidate) },
+    { name: "shared label without task label", operation: "search", input: base, response: resultWith({ ...candidate, warnings: ["unverified_shared_candidate"] }) },
+    { name: "shared candidate claims verification", operation: "search", input: base, response: resultWith({ ...candidate, verification_outcome: "supported", warnings: ["unverified_task_candidate", "unverified_shared_candidate"] }) },
     { name: "candidate lacks task scope", operation: "search", input: { ...base, scope: { project_id: "project", task_id: "", session_id: "current" }, mode: "working" }, response: resultWith(candidate) },
     { name: "source warning is not a working candidate label", operation: "search", input: { ...base, mode: "working" }, response: resultWith({ ...candidate, warnings: ["source_evidence_is_not_a_verified_claim"] }) },
     { name: "retrieval passage", operation: "search", input: base, response: resultWith({ ...claim, text: "x", passage: { start_byte: 0, end_byte: 1, source_bytes: 1 } }) },
@@ -199,6 +201,10 @@ test("valid request-specific retrieval results preserve F5 wire behavior", async
     }
     body = resultWith({ ...claim, claim_status: "candidate", warnings: ["unverified_task_candidate"] });
     expect((await api[operation]({ ...base, mode: "working" })).ok).toBe(true);
+    // A project that shares candidates returns them outside working mode,
+    // labeled both as a task candidate and as shared.
+    body = resultWith({ ...claim, claim_status: "candidate", warnings: ["unverified_task_candidate", "unverified_shared_candidate"] });
+    expect((await api[operation](base)).ok).toBe(true);
     body = { ...empty, no_results: false, task_checkpoint: taskCheckpoint };
     expect((await api[operation]({ ...base, mode: "working" })).ok).toBe(true);
     body = { ...empty, no_results: false, truncated: true, task_state_omitted: true, truncation_reason: "task_state_budget" };

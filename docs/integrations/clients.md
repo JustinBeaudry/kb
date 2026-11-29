@@ -226,6 +226,34 @@ oauth-requests` shows whether its request reached kb, and `kb-admin access
 --client-id oauth-<grant id>` shows what an approved app has done. Cursor,
 Codex and Gemini CLI can also use this flow instead of a bearer.
 
+## Sharing memories across apps right away
+
+A memory an app saves is a candidate. By default only that app's own task
+sees it until you verify it. To have every app you connect find new memories
+at once, turn on `ShareCandidates` in the project's policy on the kb host.
+Shared candidates come back from `memory_orient` and `memory_search` with
+`claim_status: candidate` and the warnings `unverified_task_candidate` and
+`unverified_shared_candidate`, so agents can tell them from verified memory.
+They never leave the project, and checkpoints stay private to each app.
+
+Read the current policy first, then update it with its revision:
+
+```sh
+echo '{"ProjectID":"justin"}' | kb-admin policy
+echo '{"ProjectID":"justin","ExpectedRevision":"CURRENT","Policy":{"Revision":"NEW","ShareCandidates":true}}' | kb-admin policy-update
+```
+
+Copy every other field from the current policy into `Policy` so the update
+changes only sharing. A project with no policy yet answers `forbidden` to the
+first command; create one with an empty `ExpectedRevision`. Revisions are any
+new ID, such as `share-1`. Clients older than this change refuse shared
+candidates, so update the kb CLI and `kb-mcp` before turning it on. To stop
+sharing, update the policy again with `ShareCandidates` left out.
+
+Shared text was written by apps, not reviewed by you. Leave sharing off for a
+project whose apps you don't trust; see the
+[threat model](../threat-model.md).
+
 ## Clients without MCP
 
 Agents built on a model API's function calling can use the same tools from

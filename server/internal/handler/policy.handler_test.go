@@ -14,13 +14,16 @@ import (
 	"github.com/stretchr/testify/require"
 )
 
-type policyHandlerService struct{ err error }
+type policyHandlerService struct {
+	err   error
+	share bool
+}
 
 func (f policyHandlerService) Get(_ context.Context, _ domain.Principal, project string) (domain.Policy, error) {
 	if f.err != nil {
 		return domain.Policy{}, f.err
 	}
-	return domain.Policy{Revision: "p-" + project, ExcludedPaths: []string{"private"}, SpoolLimitBytes: 1024}, nil
+	return domain.Policy{Revision: "p-" + project, ExcludedPaths: []string{"private"}, SpoolLimitBytes: 1024, ShareCandidates: f.share}, nil
 }
 
 type deletingCaptureService struct {
@@ -58,6 +61,27 @@ func TestGetPolicyHTTP(t *testing.T) {
 			}
 			assert.Equal(t, tc.code, body["code"])
 		})
+	}
+}
+
+// share_candidates is reported only when the owner turned sharing on, so
+// clients that predate the field never see it on a project that doesn't share.
+func TestGetPolicyReportsCandidateSharing(t *testing.T) {
+	for _, share := range []bool{false, true} {
+		e, err := NewPolicyServer(captureIdentity{}, captureHandlerService{}, checkpointHandlerService{}, nil, nil, policyHandlerService{share: share}, slog.New(slog.NewJSONHandler(io.Discard, nil)))
+		require.NoError(t, err)
+		req := httptest.NewRequest("GET", "/v1/policies/demo", nil)
+		req.Header.Set("Authorization", "Bearer fixture")
+		rec := httptest.NewRecorder()
+		e.ServeHTTP(rec, req)
+		require.Equal(t, 200, rec.Code, rec.Body.String())
+		var body struct{ Policy map[string]any }
+		require.NoError(t, json.Unmarshal(rec.Body.Bytes(), &body))
+		got, present := body.Policy["share_candidates"]
+		assert.Equal(t, share, present)
+		if share {
+			assert.Equal(t, true, got)
+		}
 	}
 }
 

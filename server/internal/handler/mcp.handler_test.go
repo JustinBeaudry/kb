@@ -952,7 +952,7 @@ type mcpRealServiceFixture struct {
 func (f *mcpRealServiceFixture) Snapshot(context.Context, domain.Tx, domain.Principal, domain.Scope) (domain.RetrievalSnapshot, error) {
 	return domain.RetrievalSnapshot{Principal: f.principal, TaskOwner: f.owner, TaskHead: f.checkpoint.Revision}, nil
 }
-func (f *mcpRealServiceFixture) Seeds(context.Context, domain.Tx, domain.Scope, string, int) ([]domain.ClaimRevision, error) {
+func (f *mcpRealServiceFixture) Seeds(context.Context, domain.Tx, domain.Scope, string, int, bool) ([]domain.ClaimRevision, error) {
 	return f.claims, nil
 }
 func (f *mcpRealServiceFixture) Neighbors(context.Context, domain.Tx, []string, []string, int) ([]domain.ClaimRevision, error) {
@@ -976,6 +976,9 @@ func (f *mcpRealServiceFixture) Open(context.Context, string) (io.ReadCloser, er
 }
 func (f *mcpRealServiceFixture) Put(context.Context, string, io.Reader, string) error { return nil }
 func (f *mcpRealServiceFixture) Delete(context.Context, string) error                 { return nil }
+func (f *mcpRealServiceFixture) EligibleShared(ctx context.Context, tx domain.Tx, p domain.Principal, scope domain.Scope, ids []string) (domain.EligibilityResult, error) {
+	return f.Eligible(ctx, tx, p, scope, ids)
+}
 func (f *mcpRealServiceFixture) Eligible(ctx context.Context, tx domain.Tx, p domain.Principal, scope domain.Scope, ids []string) (domain.EligibilityResult, error) {
 	snap, _ := f.Snapshot(ctx, tx, p, scope)
 	out := domain.EligibilityResult{Snapshot: snap}

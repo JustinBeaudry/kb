@@ -268,7 +268,11 @@ func validRetrievalForRequest(r memoryapi.RetrievalResult, request domain.Retrie
 		}
 		switch c.ClaimStatus {
 		case memoryapi.ClaimStatusCandidate:
-			if request.Mode != domain.RetrievalWorking || request.Scope.TaskID == "" || c.VerificationOutcome != nil || c.VerificationMethod != nil || !slices.Contains(c.Warnings, "unverified_task_candidate") {
+			// A candidate is this task's own in working retrieval, or one of
+			// the project's shared candidates elsewhere, and is labeled so.
+			own := request.Mode == domain.RetrievalWorking && request.Scope.TaskID != ""
+			shared := request.Mode != domain.RetrievalWorking && slices.Contains(c.Warnings, "unverified_shared_candidate")
+			if !own && !shared || c.VerificationOutcome != nil || c.VerificationMethod != nil || !slices.Contains(c.Warnings, "unverified_task_candidate") {
 				return false
 			}
 		case memoryapi.ClaimStatusVerified, memoryapi.ClaimStatusDisputed:
