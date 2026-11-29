@@ -1,7 +1,7 @@
 import { describe, it, expect, afterEach } from "bun:test";
 import { join } from "node:path";
 import { tmpdir } from "./fixtures/tmp";
-import { existsSync, mkdirSync, readFileSync, rmSync, statSync, utimesSync, writeFileSync } from "node:fs";
+import { closeSync, existsSync, fstatSync, futimesSync, mkdirSync, openSync, readFileSync, rmSync, statSync, writeFileSync, writeSync } from "node:fs";
 import { loadOrBuildTree, invalidateTree } from "../src/lib/map/cache";
 
 const vaults: string[] = [];
@@ -129,11 +129,15 @@ describe("loadOrBuildTree", () => {
     const vault = makeVault();
     const first = await loadOrBuildTree(vault);
     const p = join(vault, "wiki", "b.md");
-    const st = statSync(p);
-    const original = readFileSync(p, "utf-8");
+    // Edit in place through one descriptor so the size and times put back
+    // are those of the file that was changed.
+    const fd = openSync(p, "r+");
+    const st = fstatSync(fd);
+    const original = readFileSync(fd, "utf-8");
     const swapped = original.replace("content", "tampere"); // same byte length
-    writeFileSync(p, swapped);
-    utimesSync(p, st.atime, st.mtime);
+    writeSync(fd, swapped, 0);
+    futimesSync(fd, st.atime, st.mtime);
+    closeSync(fd);
     const second = await loadOrBuildTree(vault);
     expect(second.pages.find((pg) => pg.id === "wiki/b.md")!.content_hash).toBe(
       first.pages.find((pg) => pg.id === "wiki/b.md")!.content_hash

@@ -363,6 +363,23 @@ describe("file vault repository", () => {
     for (const r of [direct, viaDir, traversal]) expect(r.ok ? "read" : r.error.code).toBe("path_unsafe");
   });
 
+  test("a FIFO or directory where a file should be is refused without blocking", async () => {
+    const { root } = syntheticVault();
+    expect(Bun.spawnSync(["mkfifo", join(root, "wiki", "pipe.md")]).exitCode).toBe(0);
+    mkdirSync(join(root, "wiki", "folder.md"));
+    const repo = FileVaultRepository.open(root);
+    if (!repo.ok) throw Error("open");
+
+    const pipe = await repo.value.read("wiki/pipe.md");
+    const folder = await repo.value.read("wiki/folder.md");
+    const missing = await repo.value.read("wiki/missing.md");
+    const note = await repo.value.read("wiki/note.md");
+
+    for (const r of [pipe, folder]) expect(r.ok ? "read" : r.error.code).toBe("path_unsafe");
+    expect(missing.ok ? "read" : missing.error.code).toBe("not_found");
+    expect(note.ok && new TextDecoder().decode(note.value)).toBe("# Note\nsynthetic\n");
+  });
+
   test("symlink escape is denied through the service", async () => {
     const { root } = syntheticVault();
     const server = new FakeServer();

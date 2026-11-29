@@ -22,7 +22,7 @@ export const policy = (): CapturePolicy => ({
   expiresAt: Date.now() + 60_000,
 });
 
-import { mkdtemp, readFile, readdir, rm, stat } from "node:fs/promises";
+import { mkdtemp, readFile, readdir, rm } from "node:fs/promises";
 import { tmpdir } from "./tmp";
 import { join } from "node:path";
 import { DiskSpool } from "../../src/capture/spool";
@@ -37,9 +37,8 @@ export async function spoolFixture(limit?: number) {
 }
 export async function bytes(root: string): Promise<string> {
   let s = "";
-  for (const name of await readdir(root)) {
-    const path = join(root, name);
-    if ((await stat(path)).isFile()) s += await readFile(path, "utf8");
+  for (const entry of await readdir(root, { withFileTypes: true })) {
+    if (entry.isFile()) s += await readFile(join(root, entry.name), "utf8");
   }
   return s;
 }
