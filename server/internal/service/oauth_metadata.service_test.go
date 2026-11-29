@@ -162,3 +162,14 @@ func TestClientMetadataCacheHonorsBoundedLifetimesAndSize(t *testing.T) {
 	_, kept := c.entries["0s"]
 	assert.False(t, kept)
 }
+
+// Claude's published client metadata lists jwt-bearer beside the grants kb
+// serves. kb must accept it and serve only the code flow.
+func TestParseClientMetadataAcceptsClaudesPublishedDocument(t *testing.T) {
+	const id = "https://claude.ai/oauth/mcp-oauth-client-metadata"
+	body := `{"client_id":"https://claude.ai/oauth/mcp-oauth-client-metadata","client_name":"Claude","client_uri":"https://claude.ai","redirect_uris":["https://claude.ai/api/mcp/auth_callback"],"grant_types":["authorization_code","refresh_token","urn:ietf:params:oauth:grant-type:jwt-bearer"],"response_types":["code"],"token_endpoint_auth_method":"none"}`
+	got, err := parseClientMetadata([]byte(body), id)
+	require.NoError(t, err)
+	assert.Equal(t, []string{"https://claude.ai/api/mcp/auth_callback"}, got.redirectURIs)
+	assert.Equal(t, "Claude", got.name)
+}

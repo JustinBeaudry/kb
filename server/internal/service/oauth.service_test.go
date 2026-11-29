@@ -193,6 +193,7 @@ func TestOAuthRegisterRefusesWhatKbWillNotIssue(t *testing.T) {
 		"confidential client":       {OAuthRegistrationInput{RedirectURIs: []string{"https://a.example/cb"}, TokenEndpointAuthMethod: "client_secret_basic"}, domain.ErrInvalidClientMetadata},
 		"implicit grant":            {OAuthRegistrationInput{RedirectURIs: []string{"https://a.example/cb"}, GrantTypes: []string{"implicit"}}, domain.ErrInvalidClientMetadata},
 		"client credentials":        {OAuthRegistrationInput{RedirectURIs: []string{"https://a.example/cb"}, GrantTypes: []string{"client_credentials"}}, domain.ErrInvalidClientMetadata},
+		"too many grant types":      {OAuthRegistrationInput{RedirectURIs: []string{"https://a.example/cb"}, GrantTypes: append([]string{"authorization_code"}, slices.Repeat([]string{"x"}, 16)...)}, domain.ErrInvalidClientMetadata},
 		"refresh without code":      {OAuthRegistrationInput{RedirectURIs: []string{"https://a.example/cb"}, GrantTypes: []string{"refresh_token"}}, domain.ErrInvalidClientMetadata},
 		"token response":            {OAuthRegistrationInput{RedirectURIs: []string{"https://a.example/cb"}, ResponseTypes: []string{"token"}}, domain.ErrInvalidClientMetadata},
 		"name with control":         {OAuthRegistrationInput{RedirectURIs: []string{"https://a.example/cb"}, ClientName: "Claude\x1b[2J"}, domain.ErrInvalidClientMetadata},
@@ -209,6 +210,16 @@ func TestOAuthRegisterRefusesWhatKbWillNotIssue(t *testing.T) {
 			assert.Empty(t, repo.regs)
 		})
 	}
+}
+
+func TestOAuthRegisterIgnoresGrantTypesKbDoesNotServe(t *testing.T) {
+	repo := &oauthRepoFake{}
+	_, err := NewOAuthService(directTx{}, repo, nil).Register(t.Context(), OAuthRegistrationInput{
+		RedirectURIs: []string{"https://claude.ai/api/mcp/auth_callback"},
+		GrantTypes:   []string{"authorization_code", "refresh_token", "urn:ietf:params:oauth:grant-type:jwt-bearer"},
+	})
+	require.NoError(t, err)
+	assert.Len(t, repo.regs, 1)
 }
 
 func TestOAuthRegisterAcceptsLoopbackForNativeApps(t *testing.T) {
