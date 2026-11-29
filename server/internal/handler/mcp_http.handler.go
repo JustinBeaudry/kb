@@ -61,7 +61,26 @@ type remoteMCP struct {
 
 func newRemoteMCP(retrieval RetrievalService, memory MemoryService, checkpoints CheckpointService, status StatusService) *remoteMCP {
 	tools := principalTools{retrieval: retrieval, memory: memory, checkpoints: checkpoints, status: status}
-	return &remoteMCP{server: newMCPServer(tools, tools, tools, tools)}
+	server := newMCPServer(tools, tools, tools, tools)
+	server.toolCalled = observeToolCall
+	return &remoteMCP{server: server}
+}
+
+// MCPToolCapabilityPrefix marks audit trail rows that count calls of one MCP
+// tool, such as mcp:memory_search. memory_orient, memory_search and
+// memory_fetch all authorize as retrieval:read, so these rows are how the
+// owner sees which tools agents actually call.
+const MCPToolCapabilityPrefix = "mcp:"
+
+// observeToolCall counts one call of a known tool for the calling client. A
+// project outside the client's grant is counted under the audit trail's
+// outside-grant marker, and a call that names none under no project.
+func observeToolCall(ctx context.Context, tool, projectID string, allowed bool) {
+	var projects []string
+	if projectID != "" {
+		projects = []string{projectID}
+	}
+	domain.ObserveAccess(ctx, principal(ctx), MCPToolCapabilityPrefix+tool, projects, allowed)
 }
 
 func (m *remoteMCP) register(e *echo.Echo) {

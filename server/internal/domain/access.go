@@ -184,6 +184,34 @@ func (c *AccessCollector) denyAll() {
 	}
 }
 
+// ObserveWithin runs fn with a collector of its own, adds fn's decisions to
+// the request's collector and reports whether fn recorded any denial. One
+// request can carry several MCP tool calls in a batch, so this is how a single
+// call learns whether it was refused without seeing its neighbors' decisions.
+// Without a request collector it just runs fn and reports false.
+func ObserveWithin(ctx context.Context, fn func(context.Context)) (denied bool) {
+	parent, _ := ctx.Value(accessCollectorKey{}).(*AccessCollector)
+	if parent == nil {
+		fn(ctx)
+		return false
+	}
+	child := NewAccessCollector()
+	fn(WithAccessCollector(ctx, child))
+	child.mu.Lock()
+	defer child.mu.Unlock()
+	parent.mu.Lock()
+	defer parent.mu.Unlock()
+	for key, allowed := range child.seen {
+		denied = denied || !allowed
+		prior, seen := parent.seen[key]
+		if !seen && len(parent.seen) >= maxAccessPerRequest {
+			continue
+		}
+		parent.seen[key] = (!seen || prior) && allowed
+	}
+	return denied
+}
+
 // ObserveAuthFailure records one refused bearer on the request's collector.
 // An empty clientID means the bearer named no client.
 func ObserveAuthFailure(ctx context.Context, clientID, reason string) {
