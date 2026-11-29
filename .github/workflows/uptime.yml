@@ -22,7 +22,7 @@ jobs:
     permissions:
       issues: write
     env:
-      KB_PUBLIC_URL: ${{ vars.KB_PUBLIC_URL || 'https://api-production-15a1f.up.railway.app' }}
+      KB_PUBLIC_URL: ${{ vars.KB_PUBLIC_URL || 'https://kb.beaudry.dev' }}
       GH_TOKEN: ${{ github.token }}
       GH_REPO: ${{ github.repository }}
       RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
