@@ -98,9 +98,9 @@ jobs:
             exit 0
           fi
           body="$(printf '%s\n' \
-            "The public api has not been ready since about $now: \`/readyz\` answered $STATUS${REASONS:+ with reasons \`$REASONS\`}." \
+            "As of $now the public api had not been ready for about two minutes: \`/readyz\` answered $STATUS${REASONS:+ with reasons \`$REASONS\`}." \
             "" \
-            "\`maintenance\` means kb is closed for maintenance. Check the graph's \`maintenance_closed\` log line and private supervisor status, then follow docs/runbooks/observability.md and docs/runbooks/recovery.md." \
+            "\`maintenance\` means kb is closed for maintenance. \`starting\` means the api hasn't finished starting, which also happens while the graph keeps kb closed, because the api waits to be admitted. Either way, check the graph's \`maintenance_closed\` log line and private supervisor status, then follow docs/runbooks/observability.md and docs/runbooks/recovery.md." \
             "" \
             "This workflow closes the issue when kb is ready again. [Run]($RUN_URL)")"
           gh issue create --title "$ISSUE_TITLE" --body "$body"
