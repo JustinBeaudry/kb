@@ -1,6 +1,6 @@
-import { appendFileSync, existsSync, mkdirSync, readdirSync, statSync, writeFileSync } from "node:fs";
+import { appendFileSync, existsSync, mkdirSync, readdirSync, statSync } from "node:fs";
 import { join } from "node:path";
-import { writeTextAtomic } from "../lib/atomic-write";
+import { createFileExclusive, writeTextAtomic } from "../lib/atomic-write";
 import { defineCommand } from "citty";
 import { resolveVaultPath } from "../lib/vault";
 import { CAPTURE_ERRORS_LOG, VAULT_DIRS } from "../lib/constants";
@@ -226,7 +226,7 @@ async function appendSessionLog(
   const line = `\n## [${today}] session | ${branch} | ${manifest.files_changed.length} files | ${shortSessionId(manifest.session_id)}\n`;
   await withLogLock(vaultPath, async () => {
     const logPath = join(vaultPath, "log.md");
-    if (!existsSync(logPath)) writeFileSync(logPath, "# Vault Log\n");
+    createFileExclusive(logPath, "# Vault Log\n");
     appendFileSync(logPath, line);
   });
 }
@@ -235,7 +235,7 @@ function ensureCapturePaths(vaultPath: string): void {
   mkdirSync(vaultPath, { recursive: true });
   for (const dir of VAULT_DIRS) mkdirSync(join(vaultPath, dir), { recursive: true });
   mkdirSync(join(vaultPath, ".kb", "sessions"), { recursive: true });
-  if (!existsSync(join(vaultPath, "log.md"))) writeFileSync(join(vaultPath, "log.md"), "# Vault Log\n");
+  createFileExclusive(join(vaultPath, "log.md"), "# Vault Log\n");
 }
 
 function appendCaptureError(vaultPath: string, err: unknown): void {

@@ -1,6 +1,7 @@
-import { existsSync, readFileSync, readdirSync, mkdirSync, writeFileSync } from "node:fs";
+import { existsSync, readFileSync, readdirSync, mkdirSync } from "node:fs";
 import { join } from "node:path";
 import { DEFAULT_VAULT_PATH, VAULT_DIRS, VAULT_FILES, VERSION } from "./constants";
+import { createFileExclusive } from "./atomic-write";
 import { getKbMdTemplate, INDEX_MD_STUB, LOG_MD_STUB, CONTEXT_MD_STUB } from "./templates";
 
 export type VaultState = "empty" | "kb" | "obsidian" | "occupied";
@@ -65,48 +66,30 @@ export function scaffoldVault(vaultPath: string): ScaffoldResult {
   }
 
   for (const file of VAULT_FILES) {
-    const filePath = join(vaultPath, file);
-    if (existsSync(filePath)) {
-      skipped.push(file);
-    } else {
-      writeFileSync(filePath, FILE_CONTENT[file]!);
+    if (createFileExclusive(join(vaultPath, file), FILE_CONTENT[file]!)) {
       created.push(file);
+    } else {
+      skipped.push(file);
     }
   }
 
   const statePath = join(vaultPath, ".kb", "state.json");
-  const stateDir = join(vaultPath, ".kb");
-  if (existsSync(statePath)) {
-    skipped.push(".kb/state.json");
-  } else {
-    mkdirSync(stateDir, { recursive: true });
-    writeFileSync(
-      statePath,
-      JSON.stringify(
-        {
-          version: VERSION,
-          vaultPath,
-          createdAt: new Date().toISOString(),
-        },
-        null,
-        2
-      )
-    );
+  mkdirSync(join(vaultPath, ".kb"), { recursive: true });
+  const state = JSON.stringify({ version: VERSION, vaultPath, createdAt: new Date().toISOString() }, null, 2);
+  if (createFileExclusive(statePath, state)) {
     created.push(".kb/state.json");
+  } else {
+    skipped.push(".kb/state.json");
   }
 
   // Fresh installs default to lazy inject mode so SessionStart stays
   // under the pointer-payload budget. Existing vaults (with a state
   // file already present above) are left alone to preserve behavior.
   const configPath = join(vaultPath, ".kb", "config.json");
-  if (existsSync(configPath)) {
-    skipped.push(".kb/config.json");
-  } else {
-    writeFileSync(
-      configPath,
-      JSON.stringify({ inject_mode: "lazy" }, null, 2) + "\n"
-    );
+  if (createFileExclusive(configPath, JSON.stringify({ inject_mode: "lazy" }, null, 2) + "\n")) {
     created.push(".kb/config.json");
+  } else {
+    skipped.push(".kb/config.json");
   }
 
   return { created, skipped };

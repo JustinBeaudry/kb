@@ -1,7 +1,7 @@
 import { describe, it, expect, beforeEach, afterEach } from "bun:test";
 import { resolveVaultPath, checkVaultState, scaffoldVault } from "../src/lib/vault";
 import { DEFAULT_VAULT_PATH, VAULT_DIRS, VAULT_FILES, VERSION } from "../src/lib/constants";
-import { mkdirSync, writeFileSync, rmSync, existsSync, readFileSync } from "node:fs";
+import { mkdirSync, writeFileSync, rmSync, existsSync, readFileSync, symlinkSync } from "node:fs";
 import { join } from "node:path";
 import { tmpdir } from "./fixtures/tmp";
 
@@ -107,6 +107,21 @@ describe("scaffoldVault", () => {
     expect(state.version).toBe(VERSION);
     expect(state.vaultPath).toBe(testDir);
     expect(state.createdAt).toBeDefined();
+
+    rmSync(testDir, { recursive: true });
+  });
+
+  it("never writes through a link planted where a vault file goes", () => {
+    const testDir = join(tmpdir(), `kb-test-${Date.now()}-link`);
+    const outside = join(tmpdir(), `kb-test-${Date.now()}-outside.md`);
+    mkdirSync(testDir, { recursive: true });
+    const file = VAULT_FILES[0]!;
+    symlinkSync(outside, join(testDir, file));
+
+    const result = scaffoldVault(testDir);
+
+    expect(result.skipped).toContain(file);
+    expect(existsSync(outside)).toBe(false);
 
     rmSync(testDir, { recursive: true });
   });
