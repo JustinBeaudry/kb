@@ -392,6 +392,11 @@ func TestOAuthCodeExchangeIssuesAGrantBoundToTheAPI(t *testing.T) {
 	p, err = f.principal(refreshed.AccessToken)
 	require.NoError(t, err)
 	assert.Equal(t, domain.OAuthResourceAPI, p.Resource, "a refresh keeps the binding the owner approved")
+
+	_, err = f.svc.Token(t.Context(), OAuthTokenInput{GrantType: "refresh_token", ClientID: "oc_client", RefreshToken: refreshed.RefreshToken, Resource: testIssuer + "/mcp"})
+	requireTokenError(t, err, "invalid_target", "a refresh naming the other resource")
+	_, err = f.svc.Token(t.Context(), OAuthTokenInput{GrantType: "refresh_token", ClientID: "oc_client", RefreshToken: refreshed.RefreshToken, Resource: testIssuer + "/v1"})
+	require.NoError(t, err, "the refused refresh did not spend the refresh token")
 }
 
 func TestOAuthCodeExchangeRefusesTheOtherResource(t *testing.T) {

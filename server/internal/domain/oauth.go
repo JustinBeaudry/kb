@@ -305,6 +305,9 @@ type OAuthGrant struct {
 	RegistrationID string
 	RedirectURI    string
 	RefreshDigest  string
-	CreatedAt      time.Time
-	ExpiresAt      time.Time
+	// Resource is what the grant's tokens reach: OAuthResourceMCP or
+	// OAuthResourceAPI. Grants stored before it existed read as MCP.
+	Resource  string
+	CreatedAt time.Time
+	ExpiresAt time.Time
 }

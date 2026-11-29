@@ -366,8 +366,8 @@ WITH r RETURN `+oauthRequestFields, map[string]any{"digest": codeDigest})
 func (r *OAuthRepository) AddGrant(ctx context.Context, tx domain.Tx, g domain.OAuthGrant) error {
 	rows, err := r.query(ctx, tx, `MATCH (reg:OAuthRegistration {id:$registration})
 SET reg.approved = true
-CREATE (g:OAuthGrant {id:$id, clientID:$client, registrationID:$registration, redirectURI:$redirect, refreshDigest:$refresh, createdAt:$created, expiresAt:$expires})
-RETURN g.id`, map[string]any{"id": g.ID, "client": g.ClientID, "registration": g.RegistrationID, "redirect": g.RedirectURI, "refresh": g.RefreshDigest, "created": g.CreatedAt.UTC().UnixNano(), "expires": g.ExpiresAt.UTC().UnixNano()})
+CREATE (g:OAuthGrant {id:$id, clientID:$client, registrationID:$registration, redirectURI:$redirect, refreshDigest:$refresh, resource:$resource, createdAt:$created, expiresAt:$expires})
+RETURN g.id`, map[string]any{"id": g.ID, "client": g.ClientID, "registration": g.RegistrationID, "redirect": g.RedirectURI, "refresh": g.RefreshDigest, "resource": g.Resource, "created": g.CreatedAt.UTC().UnixNano(), "expires": g.ExpiresAt.UTC().UnixNano()})
 	if err != nil {
 		return err
 	}
@@ -377,7 +377,7 @@ RETURN g.id`, map[string]any{"id": g.ID, "client": g.ClientID, "registration": g
 	return nil
 }
 
-const oauthGrantFields = `g.id, g.clientID, g.registrationID, g.redirectURI, g.refreshDigest, g.createdAt, g.expiresAt`
+const oauthGrantFields = `g.id, g.clientID, g.registrationID, g.redirectURI, g.refreshDigest, g.createdAt, g.expiresAt, coalesce(g.resource, 'mcp')`
 
 // FindGrantByRefresh returns the grant whose current refresh token has this
 // digest, locking it. If the digest belongs to a refresh token already used,
@@ -465,11 +465,11 @@ func (r *OAuthRepository) ExpiredGrants(ctx context.Context, tx domain.Tx, now t
 
 func decodeOAuthGrant(row *neo4j.Record) (domain.OAuthGrant, error) {
 	v := row.Values
-	if len(v) != 7 {
+	if len(v) != 8 {
 		return domain.OAuthGrant{}, domain.ErrUnavailable
 	}
 	var g domain.OAuthGrant
-	var ok [7]bool
+	var ok [8]bool
 	g.ID, ok[0] = v[0].(string)
 	g.ClientID, ok[1] = v[1].(string)
 	g.RegistrationID, ok[2] = v[2].(string)
@@ -478,6 +478,7 @@ func decodeOAuthGrant(row *neo4j.Record) (domain.OAuthGrant, error) {
 	created, ok5 := v[5].(int64)
 	expires, ok6 := v[6].(int64)
 	ok[5], ok[6] = ok5, ok6
+	g.Resource, ok[7] = v[7].(string)
 	for _, good := range ok {
 		if !good {
 			return domain.OAuthGrant{}, domain.ErrUnavailable

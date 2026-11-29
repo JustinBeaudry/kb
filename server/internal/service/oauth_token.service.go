@@ -165,7 +165,7 @@ func (s *OAuthService) exchange(ctx context.Context, in OAuthTokenInput) (OAuthT
 		p := domain.Principal{ClientID: clientID, OwnerID: owner.OwnerID, Role: domain.RoleAgent, ProjectIDs: slices.Clone(req.Granted.Projects), Capabilities: slices.Clone(req.Granted.Capabilities), Resource: req.Resource}
 		// The grant goes first: if its registration is gone, the code is
 		// spent and nothing else is created.
-		switch err := s.grants.AddGrant(ctx, tx, domain.OAuthGrant{ID: grantID, ClientID: clientID, RegistrationID: req.ClientID, RedirectURI: req.RedirectURI, RefreshDigest: TokenDigest(refresh), CreatedAt: now, ExpiresAt: grantExpires}); {
+		switch err := s.grants.AddGrant(ctx, tx, domain.OAuthGrant{ID: grantID, ClientID: clientID, RegistrationID: req.ClientID, RedirectURI: req.RedirectURI, RefreshDigest: TokenDigest(refresh), Resource: req.Resource, CreatedAt: now, ExpiresAt: grantExpires}); {
 		case errors.Is(err, domain.ErrForbidden):
 			refused = errInvalidGrant
 			return nil
@@ -211,6 +211,12 @@ func (s *OAuthService) refresh(ctx context.Context, in OAuthTokenInput) (OAuthTo
 		}
 		if subtle.ConstantTimeCompare([]byte(in.ClientID), []byte(g.RegistrationID)) != 1 {
 			refused = errInvalidGrant
+			return nil
+		}
+		// A refresh keeps the grant's binding; naming the other resource is
+		// refused without rotating, so the client's refresh token still works.
+		if kind, _ := s.oauthResource(in.Resource); in.Resource != "" && kind != g.Resource {
+			refused = tokenError("invalid_target", "resource must be the one the grant was approved for.")
 			return nil
 		}
 		if !now.Before(g.ExpiresAt) {
