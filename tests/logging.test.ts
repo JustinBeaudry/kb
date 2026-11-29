@@ -1,7 +1,7 @@
 import { describe, it, expect, afterEach } from "bun:test";
 import { join } from "node:path";
 import { tmpdir } from "./fixtures/tmp";
-import { mkdirSync, writeFileSync, rmSync, readFileSync, existsSync, statSync } from "node:fs";
+import { mkdirSync, writeFileSync, rmSync, readFileSync, existsSync } from "node:fs";
 
 const vaults: string[] = [];
 afterEach(() => {
@@ -88,8 +88,9 @@ describe("log rotation", () => {
     const logPath = join(vault, ".kb", "access-log.jsonl");
     mkdirSync(join(vault, ".kb"), { recursive: true });
     const bigLine = "x".repeat(3 * 1024 * 1024);
-    writeFileSync(logPath, bigLine + "\n");
-    expect(statSync(logPath).size).toBeGreaterThan(2 * 1024 * 1024);
+    const seeded = bigLine + "\n";
+    expect(Buffer.byteLength(seeded)).toBeGreaterThan(2 * 1024 * 1024);
+    writeFileSync(logPath, seeded);
 
     await run(vault, ["list-topics"]);
 
