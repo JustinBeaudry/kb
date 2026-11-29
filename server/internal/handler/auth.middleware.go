@@ -183,6 +183,8 @@ func problemFor(err error) problemDetail {
 		return problemDetail{401, "unauthorized", "Credential unavailable.", "Reconnect this profile through owner enrollment."}
 	case errors.Is(err, domain.ErrForbidden):
 		return problemDetail{403, "forbidden", "Operation not authorized.", "Use an authorized project and capability."}
+	case errors.Is(err, domain.ErrProjectRequired):
+		return problemDetail{400, "invalid_input", "project_id is required.", "This credential is authorized for more than one project, or none, so the project cannot be inferred. Name one with project_id."}
 	case errors.Is(err, domain.ErrInvalidInput):
 		return problemDetail{400, "invalid_input", "Invalid request.", "Check the documented request schema."}
 	case errors.Is(err, domain.ErrStale):

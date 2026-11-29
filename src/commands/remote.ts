@@ -26,6 +26,7 @@ class UsageError extends Error {
   constructor(readonly detail: string) { super(detail); }
 }
 const usage = (detail: string): UsageError => new UsageError(detail);
+const projectRequired = "--project is required: this profile's credential is not authorized for exactly one project, or lacks status:read to say which.";
 function report(error: RemoteError, detail?: string): void {
   process.stderr.write(JSON.stringify({ error: { code: error.code, action: actions[error.code], ...(detail ? { detail } : {}) } }) + "\n");
   process.exitCode = 1;
@@ -82,7 +83,7 @@ export function createRemoteCommand(dependencies: {
     action: { type: "positional", required: false, description: "Required: login (OAuth, approved on the host), credential-set (64-hex bearer on stdin), orient, search, fetch, status, or mcp" },
     profile: { type: "string", required: false, description: "Required: explicit profile name" },
     endpoint: { type: "string", required: false, description: "Required: registered HTTPS origin; HTTP only on 127.0.0.1 or [::1]" },
-    project: { type: "string", description: "Project ID (required for orient/search and working fetch)" },
+    project: { type: "string", description: "Project ID for orient/search and working fetch; defaults to the credential's only authorized project" },
     task: { type: "string", description: "Task ID (required for working mode)" },
     session: { type: "string", description: "Optional session ID" },
     query: { type: "string", description: "Retrieval query" },
@@ -159,11 +160,10 @@ export function createRemoteCommand(dependencies: {
       if (action === "status" && has("project", "task", "session", "query", "entities", "applicability", "mode", "id", "locator", "depth", "visited", "start", "end", "continuation")) throw usage("status takes only --profile, --endpoint, and --budget.");
       if (action === "fetch" && (!args.id || !args.locator)) throw usage("fetch requires --id and --locator from a cited evidence reference.");
       if (action === "fetch" && has("query", "entities", "applicability", "depth", "visited")) throw usage("fetch does not take --query, --entities, --applicability, --depth, or --visited.");
-      if ((action === "orient" || action === "search") && !args.project) throw usage("orient and search require --project.");
       if ((action === "orient" || action === "search") && has("id", "locator", "start", "end")) throw usage("orient and search do not take --id, --locator, --start, or --end.");
       const budget = integer(args.budget, action === "orient" || action === "status" ? 4096 : 16384)!;
       if (budget < 1 || budget > (action === "orient" || action === "status" ? 4096 : 16384)) throw usage(action === "orient" || action === "status" ? "--budget must be 1..4096 for orient and status." : "--budget must be 1..16384 for search and fetch.");
-      if (action === "fetch" && ((args.mode !== undefined && args.mode !== "publication" && args.mode !== "working") || (args.mode === "working" ? !args.project || !args.task : has("project", "task", "session")))) throw usage("fetch --mode is publication or working; working requires --project and --task, publication takes neither.");
+      if (action === "fetch" && ((args.mode !== undefined && args.mode !== "publication" && args.mode !== "working") || (args.mode === "working" ? !args.task : has("project", "task", "session")))) throw usage("fetch --mode is publication or working; working requires --task, publication takes no --project, --task or --session.");
       if ((action === "orient" || action === "search") && ((args.mode !== undefined && args.mode !== "orientation" && args.mode !== "evidence" && args.mode !== "working") || (args.mode === "working" && !args.task))) throw usage("--mode is orientation, evidence, or working; working requires --task.");
       const depth = integer(args.depth, undefined), visited = integer(args.visited, undefined);
       const start = integer(args.start, undefined), end = integer(args.end, undefined);
@@ -179,16 +179,25 @@ export function createRemoteCommand(dependencies: {
       const connected = await profiles.connect(args.profile, args.endpoint, dependencies.gateway);
       if (!outcome(connected)) return;
       const service = connected.value;
+      // orient, search and working fetch need a project. Without --project,
+      // use the one project the server says this credential is authorized for.
+      let project = args.project;
+      if (project === undefined && (action === "orient" || action === "search" || (action === "fetch" && args.mode === "working"))) {
+        const only = await service.onlyProject();
+        if (!only.ok && only.error.code !== "forbidden") { outcome(only); return; }
+        if (!only.ok || only.value === null) throw usage(projectRequired);
+        project = only.value;
+      }
       if (action === "status") {
         const result = await service.status(budget);
         if (outcome(result)) process.stdout.write(renderRemoteFrame(result.value));
       } else if (action === "fetch") {
         if (args.mode !== undefined && args.mode !== "publication" && args.mode !== "working") throw Error("fetch mode");
-        const result = await service.fetch(args.id!, args.locator!, budget, { mode: args.mode, project_id: args.project, task_id: args.task, session_id: args.session, start_byte: start, end_byte: end, continuation: args.continuation });
+        const result = await service.fetch(args.id!, args.locator!, budget, { mode: args.mode, project_id: project, task_id: args.task, session_id: args.session, start_byte: start, end_byte: end, continuation: args.continuation });
         if (outcome(result)) process.stdout.write(renderRemoteFrame(result.value));
       } else {
         if (args.mode !== undefined && args.mode !== "orientation" && args.mode !== "evidence" && args.mode !== "working") throw Error("retrieval mode");
-        const input: RetrievalInput = { scope: { project_id: args.project!, task_id: args.task, session_id: args.session }, query: args.query, entity_ids: args.entities?.split(","), applicability, budget_bytes: budget, max_depth: depth, max_visited: visited, continuation: args.continuation, mode: args.mode };
+        const input: RetrievalInput = { scope: { project_id: project!, task_id: args.task, session_id: args.session }, query: args.query, entity_ids: args.entities?.split(","), applicability, budget_bytes: budget, max_depth: depth, max_visited: visited, continuation: args.continuation, mode: args.mode };
         const result = action === "orient" ? await service.orient(input) : await service.search(input);
         if (outcome(result)) process.stdout.write(renderRemoteFrame(result.value));
       }

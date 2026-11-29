@@ -323,7 +323,7 @@
           {
             "name": "project_id",
             "in": "query",
-            "description": "Working mode only; rejected in publication mode.",
+            "description": "Working mode only; rejected in publication mode. In working mode it may be omitted when the credential is authorized for exactly one project.",
             "schema": {
               "$ref": "#/components/schemas/OpaqueID"
             }
@@ -377,7 +377,7 @@
             }
           }
         ],
-        "description": "Bounded passage of one stored artifact. Default publication mode is ID-only: it returns only project-scoped sources of currently eligible publications and never task sources. Working mode is selected only explicitly with project_id and task_id, and returns only task sources cited by an eligible candidate the authenticated client submitted in a task it currently owns; artifact ownership alone grants nothing. Offsets index the stored artifact bytes; the response reports the exact selected UTF-8 span, preserves the artifact digest and base locator, and marks partial passages. Continuations are bound to every parameter, the artifact generation and current epochs."
+        "description": "Bounded passage of one stored artifact. Default publication mode is ID-only: it returns only project-scoped sources of currently eligible publications and never task sources. Working mode is selected only explicitly with task_id (and project_id, unless the credential is authorized for exactly one project), and returns only task sources cited by an eligible candidate the authenticated client submitted in a task it currently owns; artifact ownership alone grants nothing. Offsets index the stored artifact bytes; the response reports the exact selected UTF-8 span, preserves the artifact digest and base locator, and marks partial passages. Continuations are bound to every parameter, the artifact generation and current epochs."
       }
     },
     "/v1/decisions/{id}:respond": {
@@ -748,6 +748,22 @@
         "required": [
           "project_id"
         ]
+      },
+      "RequestScope": {
+        "type": "object",
+        "additionalProperties": false,
+        "description": "Request scope. project_id may be omitted only when the authenticated credential is authorized for exactly one project; the server then uses that project and authorizes it as if it were named. A credential authorized for several projects, or none, is refused with invalid_input.",
+        "properties": {
+          "project_id": {
+            "$ref": "#/components/schemas/OpaqueID"
+          },
+          "task_id": {
+            "$ref": "#/components/schemas/OpaqueID"
+          },
+          "session_id": {
+            "$ref": "#/components/schemas/OpaqueID"
+          }
+        }
       },
       "Applicability": {
         "type": "object",
@@ -1162,7 +1178,7 @@
             "type": "string"
           },
           "scope": {
-            "$ref": "#/components/schemas/Scope"
+            "$ref": "#/components/schemas/RequestScope"
           },
           "evidence": {
             "type": "array",
@@ -1293,7 +1309,7 @@
             "$ref": "#/components/schemas/OpaqueID"
           },
           "scope": {
-            "$ref": "#/components/schemas/Scope"
+            "$ref": "#/components/schemas/RequestScope"
           },
           "objective": {
             "type": "string"
@@ -1876,7 +1892,7 @@
         "additionalProperties": false,
         "properties": {
           "scope": {
-            "$ref": "#/components/schemas/Scope"
+            "$ref": "#/components/schemas/RequestScope"
           },
           "continuation": {
             "type": "string",
@@ -2101,7 +2117,7 @@
         "additionalProperties": false,
         "properties": {
           "scope": {
-            "$ref": "#/components/schemas/Scope"
+            "$ref": "#/components/schemas/RequestScope"
           },
           "query": {
             "type": "string"
@@ -2150,7 +2166,7 @@
         "additionalProperties": false,
         "properties": {
           "scope": {
-            "$ref": "#/components/schemas/Scope"
+            "$ref": "#/components/schemas/RequestScope"
           },
           "query": {
             "type": "string"

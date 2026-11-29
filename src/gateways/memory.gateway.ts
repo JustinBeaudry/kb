@@ -199,6 +199,12 @@ export class HTTPTransferGateway implements TransferGateway {
     if (!c || typeof c !== "object" || !("claim_id" in c) || typeof c.claim_id !== "string" || !("revision" in c) || typeof c.revision !== "string" || !("claim_status" in c) || typeof c.claim_status !== "string") return fail("unavailable");
     return { ok: true, value: { claim_id: c.claim_id, revision: c.revision, claim_status: c.claim_status } };
   }
+  async authorizedProjects(): Promise<Result<string[], GatewayError>> {
+    const result = await this.call(this.agentToken, "GET", operations.getStatus.path, undefined, 200, 65536);
+    if (!result.ok) return result;
+    const status = parseRemoteStatus(result.value);
+    return status ? { ok: true, value: status.authorized_project_ids } : fail("unavailable");
+  }
   async exportPage(input: { scope: ExportScope; continuation?: string }): Promise<Result<ExportPage, GatewayError>> {
     const wire: ExportInput = input;
     const result = await this.call(this.agentToken, "POST", operations.exportMemory.path, wire, 200, 4 * 1024 * 1024);

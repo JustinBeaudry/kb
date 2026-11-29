@@ -204,13 +204,15 @@ func (s *OAuthService) ListRequestsHost(ctx context.Context) ([]domain.OAuthRequ
 }
 
 // ApproveHost grants the request holding code, on the service host. The grant
-// must name at least one project and capability, may narrow the request and
-// never widen it, and lives at most MaxOAuthGrantTTL; zero means the default.
+// must name at least one capability, may narrow the request and never widen
+// it, and lives at most MaxOAuthGrantTTL; zero means the default. A grant that
+// names no project grants the one project the request asked for; a request
+// that asked for several projects, or none, needs the grant to name them.
 func (s *OAuthService) ApproveHost(ctx context.Context, code string, grant domain.OAuthScope, ttl time.Duration) (domain.OAuthRequest, error) {
 	if ttl == 0 {
 		ttl = domain.DefaultOAuthGrantTTL
 	}
-	if ttl < 0 || ttl > domain.MaxOAuthGrantTTL || len(grant.Projects) == 0 || len(grant.Projects) > 50 || len(grant.Capabilities) == 0 {
+	if ttl < 0 || ttl > domain.MaxOAuthGrantTTL || len(grant.Projects) > 50 || len(grant.Capabilities) == 0 {
 		return domain.OAuthRequest{}, domain.ErrInvalidInput
 	}
 	parsed, err := domain.ParseOAuthScope(grant.String())
@@ -242,6 +244,15 @@ func (s *OAuthService) decideHost(ctx context.Context, raw string, status domain
 		req, err = s.repo.FindPendingRequest(ctx, tx, code, now)
 		if err != nil {
 			return err
+		}
+		if status == domain.OAuthRequestApproved && len(grant.Projects) == 0 {
+			// Default to the request's only project, read in this same
+			// transaction; it is still checked against the request below.
+			project, err := domain.DefaultProject("", req.Requested.Projects)
+			if err != nil {
+				return err
+			}
+			grant.Projects = []string{project}
 		}
 		if status == domain.OAuthRequestApproved && !req.Requested.Within(grant) {
 			return domain.ErrForbidden

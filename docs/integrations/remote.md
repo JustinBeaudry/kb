@@ -86,16 +86,26 @@ authenticated request.
 
 ## Request remote evidence explicitly
 
-Every operation below specifies the same profile and endpoint. `orient` and
-`search` require a project ID; `--query` is a flag, not a positional argument.
+Every operation below specifies the same profile and endpoint. `--query` is a
+flag, not a positional argument. `orient`, `search` and working-mode `fetch`
+need a project. When the profile's credential is authorized for exactly one
+project, they use that one and you can leave `--project` out, as below. The
+CLI learns it from `status`, so the credential needs `status:read`. When the
+credential covers several projects, or cannot read its status, pass
+`--project project-id`; the command refuses rather than guess.
 
 ```sh
 kb remote status --profile work --endpoint https://memory.example.com
 kb remote orient --profile work --endpoint https://memory.example.com \
-  --project project-id --query 'retry policy' --budget 4096
+  --query 'retry policy' --budget 4096
 kb remote search --profile work --endpoint https://memory.example.com \
-  --project project-id --query 'retry policy' --mode evidence --budget 16384
+  --query 'retry policy' --mode evidence --budget 16384
 ```
+
+The server applies the same rule to its own API and MCP tools: a request that
+omits `project_id` uses the credential's only project, and is authorized for it
+exactly as if the caller had named it. A credential granted several projects
+gets `invalid_input` with `project_id is required.`
 
 Orientation defaults to `orientation` mode; search defaults to `evidence` mode.
 These use eligible published knowledge, not task-local candidates. To request
@@ -103,9 +113,9 @@ working task context explicitly, supply the owning task and `--mode working`:
 
 ```sh
 kb remote orient --profile work --endpoint https://memory.example.com \
-  --project project-id --task task-id --mode working --budget 4096
+  --task task-id --mode working --budget 4096
 kb remote search --profile work --endpoint https://memory.example.com \
-  --project project-id --task task-id --mode working \
+  --task task-id --mode working \
   --query 'retry policy' --budget 16384
 ```
 
@@ -128,12 +138,12 @@ kb remote fetch --profile work --endpoint https://memory.example.com \
 ```
 
 To fetch an eligible working citation, opt into working mode and supply the
-project and task explicitly:
+task explicitly, and the project too unless the credential has only one:
 
 ```sh
 kb remote fetch --profile work --endpoint https://memory.example.com \
   --id artifact-id --locator 'exact-base-locator' --mode working \
-  --project project-id --task task-id --budget 16384
+  --task task-id --budget 16384
 ```
 
 Both fetch modes require current `retrieval:read` and `evidence:read` authority.
@@ -178,7 +188,7 @@ continuation for the second to run:
   page=$(mktemp "${TMPDIR:-/tmp}/kb-remote.XXXXXX") || exit 1
   trap 'rm -f -- "$page"' EXIT
   kb remote orient --profile work --endpoint https://memory.example.com \
-    --project project-id --query 'retry policy' --budget 4096 >"$page" || exit 1
+    --query 'retry policy' --budget 4096 >"$page" || exit 1
   next=$(python3 -c 'import json, sys
 p = sys.stdin.buffer.read()
 n, sep, body = p.partition(b"\n")
@@ -188,7 +198,7 @@ c = r.get("continuation")
 if r.get("schema_version") != "3" or not isinstance(c, str) or not c: sys.exit("no continuation")
 print(c)' <"$page") || exit 1
   kb remote orient --profile work --endpoint https://memory.example.com \
-    --project project-id --query 'retry policy' --budget 4096 --continuation "$next"
+    --query 'retry policy' --budget 4096 --continuation "$next"
 )
 ```
 

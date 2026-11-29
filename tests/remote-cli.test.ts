@@ -122,7 +122,7 @@ test("real CLI required argument failures write only sanitized stderr", async ()
 test("invalid input names the failed check without echoing argument values", async () => {
   const secretish = "https://user:pa55@leak.example/path";
   const cases: [string[], RegExp][] = [
-    [["search", "--profile", "p", "--endpoint", "https://example.com", "--query", "x"], /--project/],
+    [["fetch", "--profile", "p", "--endpoint", "https://example.com", "--id", "a", "--locator", "l", "--mode", "working"], /--task/],
     [["status", "--profile", "p"], /--endpoint/],
     [["search", "--profile", "p", "--endpoint", "https://example.com", "--project", "demo", "--budget", "99999"], /--budget/],
     [["fetch", "--profile", "p", "--endpoint", "https://example.com", "--id", "a"], /--locator/],

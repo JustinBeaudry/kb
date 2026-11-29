@@ -92,6 +92,9 @@ export interface TransferGateway {
   stageEvidence(input: EvidenceStage): Promise<Result<{ artifact_id: string }, GatewayError>>;
   submitCandidate(input: CandidateSubmission): Promise<Result<{ claim_id: string; revision: string; claim_status: string }, GatewayError>>;
   exportPage(input: { scope: ExportScope; continuation?: string }): Promise<Result<ExportPage, GatewayError>>;
+  /** The projects the agent credential is authorized for, from the server's
+   * status, so a command can default to the only one. */
+  authorizedProjects?(): Promise<Result<string[], GatewayError>>;
 }
 
 const MAX_SELECTION = 1000;

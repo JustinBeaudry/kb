@@ -5,12 +5,12 @@ import { HTTPTransferGateway } from "../gateways/memory.gateway";
 import { RemoteCredentials } from "../gateways/remote-credentials";
 import { FileSyncFolder } from "../repositories/vault-sync.repository";
 import { FileBundleWriter, FileVaultRepository } from "../repositories/vault.repository";
-import { profileAccount } from "../services/remote.service";
+import { onlyProject, profileAccount } from "../services/remote.service";
 import { TransferService, type ImportManifest, type TransferError, type TransferGateway } from "../services/transfer.service";
 import { abortableSleep, MAX_SYNC_INTERVAL_MINUTES, MIN_SYNC_INTERVAL_MINUTES, syncOnSchedule, VaultSyncService } from "../services/vault-sync.service";
 
 const actions: Record<TransferError["code"], string> = {
-  invalid_input: "Check the command arguments: explicit vault, project, task and selected file IDs.",
+  invalid_input: "Check the command arguments: explicit vault, project, task and selected file IDs. --project may be left out of export and vault-sync only when the profile's credential is authorized for exactly one project and can read its status.",
   approval_stale: "The manifest, selected sources or policy changed since approval. Run preview again and approve the new digest.",
   policy_paused: "Capture policy is paused for this project; nothing was read or uploaded.",
   vault_unavailable: "The vault path is missing or unreadable.",
@@ -48,6 +48,21 @@ function intervalMinutes(value: string): number | undefined {
   return minutes >= MIN_SYNC_INTERVAL_MINUTES && minutes <= MAX_SYNC_INTERVAL_MINUTES ? minutes : undefined;
 }
 
+/** The project to export or sync: --project, or else the agent credential's
+ * only authorized project, read from the server's status. Several projects,
+ * none, or a credential that cannot read its status need --project. */
+async function resolveProject(dependencies: TransferDependencies, named: string | undefined, profile: string, endpoint: string): Promise<{ ok: true; value: string } | { ok: false; code: TransferError["code"] }> {
+  if (named) return { ok: true, value: named };
+  const agent = await token(dependencies.credentials, profile, endpoint);
+  if (!agent) return { ok: false, code: "credential_unavailable" };
+  const gateway = dependencies.gateway(endpoint, agent, undefined);
+  if (!gateway.authorizedProjects) return { ok: false, code: "invalid_input" };
+  const projects = await gateway.authorizedProjects();
+  if (!projects.ok && projects.error.code !== "forbidden") return { ok: false, code: projects.error.code };
+  const project = projects.ok ? onlyProject(projects.value) : null;
+  return project ? { ok: true, value: project } : { ok: false, code: "invalid_input" };
+}
+
 async function token(credentials: CredentialStore, profile: string | undefined, endpoint: string): Promise<string | undefined> {
   if (!profile) return undefined;
   const account = profileAccount(profile, endpoint);
@@ -62,7 +77,7 @@ export function createTransferCommand(dependencies: TransferDependencies = { cre
     args: {
       action: { type: "positional", required: true, description: "inventory, preview, apply, export, or vault-sync" },
       vault: { type: "string", description: "inventory/preview: explicit vault path" },
-      project: { type: "string", description: "Project binding" },
+      project: { type: "string", description: "Project binding; export and vault-sync default to the credential's only authorized project" },
       task: { type: "string", description: "Task binding (required for preview: imports are task-scoped candidates)" },
       session: { type: "string", description: "Optional session binding" },
       select: { type: "string", description: "preview: comma-separated vault file IDs from inventory" },
@@ -90,9 +105,12 @@ export function createTransferCommand(dependencies: TransferDependencies = { cre
         }
         if (!["preview", "apply", "export", "vault-sync"].includes(action) || !args.profile || !args.endpoint) return report("invalid_input");
         if (action === "vault-sync") {
-          if (!args.project || !args.out) return report("invalid_input");
+          if (!args.out) return report("invalid_input");
           const { profile, endpoint, out } = args;
-          const scope = { project_id: args.project, ...(args.task ? { task_id: args.task } : {}), ...(args.session ? { session_id: args.session } : {}) };
+          if (args.every !== undefined && intervalMinutes(args.every) === undefined) return report("invalid_input");
+          const project = await resolveProject(dependencies, args.project, profile, endpoint);
+          if (!project.ok) return report(project.code);
+          const scope = { project_id: project.value, ...(args.task ? { task_id: args.task } : {}), ...(args.session ? { session_id: args.session } : {}) };
           // The credential is read on every run, so a scheduled sync picks up
           // a rotated bearer without being restarted.
           const runOnce = async () => {
@@ -152,8 +170,10 @@ export function createTransferCommand(dependencies: TransferDependencies = { cre
           if (!result.value.complete) process.exitCode = 2;
           return;
         }
-        if (!args.project || !args.out) return report("invalid_input");
-        const result = await service.export({ project_id: args.project, ...(args.task ? { task_id: args.task } : {}), ...(args.session ? { session_id: args.session } : {}) }, args.out, { resume: !!args.resume });
+        if (!args.out) return report("invalid_input");
+        const project = await resolveProject(dependencies, args.project, args.profile, args.endpoint);
+        if (!project.ok) return report(project.code);
+        const result = await service.export({ project_id: project.value, ...(args.task ? { task_id: args.task } : {}), ...(args.session ? { session_id: args.session } : {}) }, args.out, { resume: !!args.resume });
         if (!result.ok) return report(result.error.code);
         emit(result.value);
       } catch {

@@ -81,5 +81,5 @@ func TestFirstCandidateHTTPMatchesCompiledFixture(t *testing.T) {
 	require.NoError(t, json.Unmarshal(raw, &artifact))
 	request(collector.Bearer, http.MethodPost, "/v1/artifacts/"+artifact.Artifact.Id+":complete", handler.CompleteArtifactInput{Digest: digest}, http.StatusOK)
 	request(agent.Bearer, http.MethodGet, "/v1/status", nil, http.StatusOK)
-	request(agent.Bearer, http.MethodPost, "/v1/candidates", handler.CandidateInput{ClaimId: "candidate-remove", Scope: scope, Text: text, Kind: "finding", DependsOn: []string{}, Evidence: []handler.SubmittedEvidenceRef{{ArtifactId: artifact.Artifact.Id, Digest: digest, Locator: "remove/source", SourceRevision: "source-v1"}}}, http.StatusCreated)
+	request(agent.Bearer, http.MethodPost, "/v1/candidates", handler.CandidateInput{ClaimId: "candidate-remove", Scope: handler.RequestScope{ProjectId: &scope.ProjectId, TaskId: scope.TaskId, SessionId: scope.SessionId}, Text: text, Kind: "finding", DependsOn: []string{}, Evidence: []handler.SubmittedEvidenceRef{{ArtifactId: artifact.Artifact.Id, Digest: digest, Locator: "remove/source", SourceRevision: "source-v1"}}}, http.StatusCreated)
 }

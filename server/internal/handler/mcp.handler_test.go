@@ -431,7 +431,6 @@ func TestMCPRejectsInvalidModesAndScopesBeforeCalls(t *testing.T) {
 		call(1, "memory_search", `{"project_id":"demo","mode":"working"}`),
 		call(1, "memory_search", `{"project_id":"demo","budget_bytes":16385}`),
 		call(1, "memory_orient", `{"project_id":"demo","budget_bytes":4097}`),
-		call(1, "memory_orient", `{}`),
 		call(1, "memory_fetch", `{"artifact_id":"a","locator":"l","mode":"working","project_id":"demo"}`),
 		call(1, "memory_fetch", `{"artifact_id":"a","locator":"l","project_id":"demo","task_id":"t"}`),
 		call(1, "memory_submit_candidate", `{"project_id":"demo","claim_id":"c","text":"x","kind":"finding"}`),

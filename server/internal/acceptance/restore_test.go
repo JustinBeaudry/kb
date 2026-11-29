@@ -265,7 +265,7 @@ func (f *compiledFixture) publish(agent, collector, id, text string) publishedFi
 	// Failure diagnostics expose only the closed problem code, never response data.
 	status, statusBody := f.http(agent, http.MethodGet, "/v1/status", nil)
 	require.Equal(f.t, http.StatusOK, status, "candidate prerequisite status failed (problem_code=%s)", acceptanceProblemCode(statusBody))
-	status, raw = f.http(agent, http.MethodPost, "/v1/candidates", handler.CandidateInput{ClaimId: "candidate-" + id, Scope: scope, Text: text, Kind: "finding", DependsOn: []string{}, Evidence: []handler.SubmittedEvidenceRef{{ArtifactId: artifact.Artifact.Id, Digest: digest, Locator: id + "/source", SourceRevision: "source-v1"}}})
+	status, raw = f.http(agent, http.MethodPost, "/v1/candidates", handler.CandidateInput{ClaimId: "candidate-" + id, Scope: handler.RequestScope{ProjectId: &scope.ProjectId, TaskId: scope.TaskId, SessionId: scope.SessionId}, Text: text, Kind: "finding", DependsOn: []string{}, Evidence: []handler.SubmittedEvidenceRef{{ArtifactId: artifact.Artifact.Id, Digest: digest, Locator: id + "/source", SourceRevision: "source-v1"}}})
 	require.Equal(f.t, http.StatusCreated, status, "candidate submission failed (problem_code=%s)", acceptanceProblemCode(raw))
 	var candidate handler.CandidateResult
 	require.NoError(f.t, json.Unmarshal(raw, &candidate))
@@ -279,7 +279,7 @@ func (f *compiledFixture) publish(agent, collector, id, text string) publishedFi
 }
 func (f *compiledFixture) search(agent string) handler.RetrievalResult {
 	f.t.Helper()
-	status, raw := f.http(agent, http.MethodPost, "/v1/retrieval:search", handler.SearchInput{Scope: handler.Scope{ProjectId: "fixture-project"}})
+	status, raw := f.http(agent, http.MethodPost, "/v1/retrieval:search", handler.SearchInput{Scope: handler.RequestScope{ProjectId: new("fixture-project")}})
 	require.Equal(f.t, http.StatusOK, status)
 	var result handler.RetrievalResult
 	require.NoError(f.t, json.Unmarshal(raw, &result))

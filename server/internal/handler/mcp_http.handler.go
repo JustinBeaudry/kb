@@ -141,3 +141,10 @@ func acceptsJSON(values []string) bool {
 	}
 	return false
 }
+
+// AuthorizedProjectIDs lets a call that omits project_id use the
+// authenticated credential's only project, read from the principal without a
+// status read. The service still authorizes the project on every call.
+func (principalTools) AuthorizedProjectIDs(ctx context.Context) []string {
+	return principal(ctx).ProjectIDs
+}

@@ -54,11 +54,11 @@ An app that connects by URL (a hosted MCP connector) opens kb's approval page in
 
 1. Make sure you started this connection yourself, and that the host on the page is the app you expect. If not, close the page.
 2. On the service host, `kb-admin oauth-requests` lists pending requests as JSON, with their codes, hosts and requested scope.
-3. Approve with `kb-admin oauth-approve --code CODE --project LIST --capabilities LIST [--ttl 720h]`. You may grant fewer projects or capabilities than the app asked for, never more, and only agent capabilities. The grant lasts `--ttl`, 30 days by default and 90 at most.
+3. Approve with `kb-admin oauth-approve --code CODE --capabilities LIST [--project LIST] [--ttl 720h]`. Without `--project`, the grant is the one project the request asked for; a request that asked for several projects, or none, needs `--project`. You may grant fewer projects or capabilities than the app asked for, never more, and only agent capabilities. The grant lasts `--ttl`, 30 days by default and 90 at most.
 4. Or refuse with `kb-admin oauth-deny --code CODE`. The page returns the browser to the app with `access_denied`.
 5. The page notices your decision within a few seconds and returns you to the app. A request you leave alone expires after 10 minutes.
 
-The app then holds the client `oauth-<grant id>`, with exactly the projects and capabilities you granted. Its access token works only at `/mcp`, lasts an hour and is refreshed by the app until the grant expires.
+The app then holds the client `oauth-<grant id>`, with exactly the projects and capabilities you granted. A client granted one project can leave `project_id` out of its MCP tool calls and API requests; kb uses that project and authorizes it as if it were named. Its access token works only at `/mcp`, lasts an hour and is refreshed by the app until the grant expires.
 
 - `kb-admin list` shows each app as `oauth-<grant id>`, with the host its sign-in returns to and when its grant ends (`OAuth.GrantExpiresAt`). Its own `ExpiresAt` is only the current access token.
 - `kb-admin access --client-id oauth-<grant id>` shows what the app touched, including any use of its token outside `/mcp`.

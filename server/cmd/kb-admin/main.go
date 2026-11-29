@@ -50,13 +50,15 @@ duration between 1h and 8784h (366 days), for example 2160h for 90 days. Without
 it the bearer does not expire. rotate issues a fresh bearer for an active client
 with the same grants; the old bearer stops working at once. list shows ExpiresAt.
 kb-admin oauth-requests
-kb-admin oauth-approve --code CODE --project LIST --capabilities LIST [--ttl DURATION]
+kb-admin oauth-approve --code CODE [--project LIST] --capabilities LIST [--ttl DURATION]
 kb-admin oauth-deny --code CODE
 An app connecting over OAuth shows an approval page with a code and the address
 it will return to. oauth-requests lists the requests waiting for you. Approve
 only a request you started, for the address you expect. The grant may narrow
 the projects and capabilities the app asked for, never widen them; agent
-capabilities only. --ttl is a Go duration up to 2160h (90 days), default 720h.
+capabilities only. Without --project it grants the one project the request
+asked for; a request that asked for several projects, or none, needs --project.
+--ttl is a Go duration up to 2160h (90 days), default 720h.
 kb-admin list [--limit 50] [--after ID]
 kb-admin access [--client-id ID] [--project PROJECT] [--capability CAP] [--since YYYY-MM-DD] [--limit 100] [--after CURSOR]
 Prints the access audit trail: per client, project, capability and UTC day, how
@@ -280,7 +282,7 @@ func runAdminRouted(ctx context.Context, args []string, output io.Writer, stdin 
 	case "oauth-requests":
 	case "oauth-approve":
 		flags.StringVar(&code, "code", "", "approval code shown on the page")
-		flags.StringVar(&project, "project", "", "comma-separated projects to grant")
+		flags.StringVar(&project, "project", "", "comma-separated projects to grant; omit to grant the request's only project")
 		flags.StringVar(&capabilities, "capabilities", "", "comma-separated capabilities to grant")
 		flags.StringVar(&ttlText, "ttl", "", "grant lifetime")
 	case "oauth-deny":
