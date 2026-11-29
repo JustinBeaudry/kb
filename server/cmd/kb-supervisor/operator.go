@@ -198,19 +198,67 @@ func serveOperator(ctx context.Context, listener *net.UnixListener, runner opera
 		}()
 	}
 }
+
+// wrongUserError reports that the operator command ran as a user other than
+// the socket's owner, so the operator can rerun it as the runtime user.
+type wrongUserError struct{ uid, gid uint32 }
+
+func (e wrongUserError) Error() string { return domain.ErrForbidden.Error() }
+func (e wrongUserError) Unwrap() error { return domain.ErrForbidden }
+
+// effectiveUID and becomeUser are replaced in tests.
+var (
+	effectiveUID = os.Geteuid
+	becomeUser   = func(uid, gid int) error {
+		if err := syscall.Setgroups(nil); err != nil {
+			return err
+		}
+		if err := syscall.Setgid(gid); err != nil {
+			return err
+		}
+		return syscall.Setuid(uid)
+	}
+)
+
+// socketOwnerForRoot names the user root should become to reach the socket:
+// its owner, when the private directory holding it belongs to that same user
+// and no one else can write there. A Railway SSH shell opens as root, and the
+// supervisor answers only its own user, so this spares the operator setpriv.
+func socketOwnerForRoot(euid int, dir os.FileInfo, sock *syscall.Stat_t) (uid, gid int, ok bool) {
+	d, isStat := dir.Sys().(*syscall.Stat_t)
+	if euid != 0 || !isStat || !dir.IsDir() || sock.Uid == 0 || d.Uid != sock.Uid || dir.Mode().Perm()&0022 != 0 {
+		return 0, 0, false
+	}
+	return int(sock.Uid), int(sock.Gid), true
+}
+
 func callOperator(ctx context.Context, path string, r operatorRequest, stdout io.Writer) error {
 	// Check the named socket before dialing, then authenticate the connected peer.
 	resolved, e := filepath.EvalSymlinks(filepath.Dir(path))
 	if e != nil || resolved != filepath.Dir(path) {
 		return domain.ErrForbidden
 	}
+	dir, e := os.Lstat(filepath.Dir(path))
+	if e != nil {
+		return domain.ErrUnavailable
+	}
 	info, e := os.Lstat(path)
 	if e != nil {
 		return domain.ErrUnavailable
 	}
 	stat, ok := info.Sys().(*syscall.Stat_t)
-	if !ok || stat.Uid != uint32(os.Geteuid()) || info.Mode()&os.ModeSocket == 0 || info.Mode().Perm() != 0600 {
+	if !ok || info.Mode()&os.ModeSocket == 0 || info.Mode().Perm() != 0600 {
 		return domain.ErrForbidden
+	}
+	if uid, gid, drop := socketOwnerForRoot(effectiveUID(), dir, stat); drop {
+		// Root gives up its privileges for the runtime user's; it never
+		// gains any. A failed drop leaves the setpriv hint.
+		if becomeUser(uid, gid) != nil {
+			return wrongUserError{uid: stat.Uid, gid: stat.Gid}
+		}
+	}
+	if stat.Uid != uint32(effectiveUID()) {
+		return wrongUserError{uid: stat.Uid, gid: stat.Gid}
 	}
 	dialer := net.Dialer{}
 	connection, e := dialer.DialContext(ctx, "unix", path)
@@ -219,7 +267,7 @@ func callOperator(ctx context.Context, path string, r operatorRequest, stdout io
 	}
 	defer func() { _ = connection.Close() }()
 	conn, ok := connection.(*net.UnixConn)
-	if !ok || gateway.ValidateUnixPeer(conn, os.Geteuid()) != nil {
+	if !ok || gateway.ValidateUnixPeer(conn, effectiveUID()) != nil {
 		return domain.ErrForbidden
 	}
 	if deadline, ok := ctx.Deadline(); ok {

@@ -12,6 +12,11 @@ kb-supervisor status
 kb-supervisor backup --id backup-20261031-001
 ```
 
+The socket answers only its owner, the graph runtime user. A Railway SSH
+shell opens as root, and an operator command run as root first gives up root
+for the socket's owner, so it works as typed. Run as any other user, a command
+prints `supervisor_wrong_user` with the `setpriv` prefix to use instead.
+
 Use a unique bounded opaque ID containing only letters, digits, dash or
 underscore. Keep the ID when diagnosing a lost response. Inspect `status`
 before retrying. A completed retry returns the recorded result. A failed
