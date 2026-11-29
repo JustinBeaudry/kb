@@ -197,6 +197,10 @@ func problemFor(err error) problemDetail {
 	case errors.Is(err, domain.ErrUnknownOutcome):
 		// Only remote write adapters produce this; the server never does.
 		return problemDetail{http.StatusBadGateway, "unknown_outcome", "The write may have committed.", "The write may have committed but its receipt was lost. Reread current state (working retrieval or checkpoint) before retrying; a retry with expected_revision fails safely on conflict."}
+	case errors.Is(err, domain.ErrMaintenance):
+		// The same closed code as any outage, so clients need no change, but
+		// the person or agent reading it learns why and who reopens kb.
+		return problemDetail{http.StatusServiceUnavailable, "unavailable", "kb is not admitting requests: it is closed for maintenance or restarting.", "Retry later. If it stays closed, the owner reopens kb on the graph host with kb-supervisor."}
 	case errors.Is(err, domain.ErrConflict):
 		return problemDetail{409, "conflict", "Operation conflicts with current state.", "Refresh state before retrying."}
 	}
