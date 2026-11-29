@@ -37,7 +37,10 @@ The second profile is a collector grant: it may only stage evidence, holds
 under `/v1`, and is granted only when the request itself asked for
 `artifacts:write`. Imported files arrive as candidates. With
 `kb-admin policy-share` (`{"ProjectID":"PROJECT","Share":true}` on stdin) every
-app authorized for the project finds them at once, labeled unverified.
+app authorized for the project finds them at once, labeled unverified. Evidence
+uploads need a project policy, so on a project that has none, run
+`policy-share` before the import: it creates the default policy, with a
+256 MiB evidence budget, and turns sharing on.
 
 ## Credentials
 

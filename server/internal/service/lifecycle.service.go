@@ -570,9 +570,14 @@ func validPolicy(p domain.Policy) bool {
 	return true
 }
 
+// DefaultSpoolLimitBytes is the evidence budget of a policy that
+// ShareCandidatesHost creates: the largest artifact the project accepts. It
+// matches the collector's default local spool.
+const DefaultSpoolLimitBytes int64 = 256 << 20
+
 // ShareCandidatesHost turns candidate sharing on or off for one project,
 // keeping every other setting. A project without a policy gets the default
-// policy with sharing set. It returns the policy unchanged when sharing is
+// policy, with DefaultSpoolLimitBytes, and sharing set. It returns the policy unchanged when sharing is
 // already as asked; otherwise the update is a compare-and-set on the revision
 // it read, so a concurrent change makes it stale rather than lost.
 func (s *LifecycleService) ShareCandidatesHost(ctx context.Context, project string, share bool) (domain.Policy, error) {
@@ -589,6 +594,9 @@ func (s *LifecycleService) ShareCandidatesHost(ctx context.Context, project stri
 		return current, nil
 	}
 	next := current
+	if current.Revision == "" {
+		next.SpoolLimitBytes = DefaultSpoolLimitBytes
+	}
 	next.ShareCandidates = share
 	next.Revision = "share-" + strconv.FormatInt(s.now().UTC().UnixNano(), 10)
 	return s.UpdatePolicyHost(ctx, project, current.Revision, next)

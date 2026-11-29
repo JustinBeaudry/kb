@@ -232,6 +232,7 @@ func TestShareCandidatesKeepsThePolicyAndOnlyChangesSharing(t *testing.T) {
 	assert.True(t, got.Paused, "every other setting stays")
 	assert.Equal(t, []string{"secret"}, got.ExcludedPaths)
 	assert.Equal(t, time.Hour, got.RawHistoryRetention)
+	assert.Zero(t, got.SpoolLimitBytes, "an existing spool limit is kept, even zero")
 	assert.Equal(t, "share-1700000000000000005", got.Revision)
 	assert.Equal(t, []string{"r1->share-1700000000000000005"}, repo.updates, "a compare-and-set on the revision it read")
 
@@ -258,6 +259,7 @@ func TestShareCandidatesCreatesTheDefaultPolicyForAProjectWithoutOne(t *testing.
 	require.NoError(t, err)
 	assert.True(t, got.ShareCandidates)
 	assert.Equal(t, 90*24*time.Hour, got.RawHistoryRetention, "the default retention applies")
+	assert.Equal(t, DefaultSpoolLimitBytes, got.SpoolLimitBytes, "a new policy accepts evidence")
 	require.Len(t, repo.updates, 1)
 	assert.True(t, strings.HasPrefix(repo.updates[0], "->share-"), "created with no expected revision")
 
