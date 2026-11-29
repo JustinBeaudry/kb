@@ -6,6 +6,7 @@ import (
 	"log/slog"
 	"net/http"
 	"strconv"
+	"strings"
 	"time"
 
 	"github.com/JustinBeaudry/kb/server/internal/domain"
@@ -37,4 +38,10 @@ func RefuseAPIMaintenance(logger *slog.Logger) http.HandlerFunc {
 		_ = json.NewEncoder(w).Encode(Problem{SchemaVersion: "3", Type: "about:blank", Title: http.StatusText(detail.status), Status: detail.status, Code: ProblemCode(detail.code), Message: detail.message, Action: detail.action, RequestId: id, Runbook: "recovery#failure-diagnosis-and-capacity", RetryAfterSeconds: &retry})
 		logger.InfoContext(r.Context(), "http_request", "request_id", id, "method", r.Method, "status", detail.status, "duration_ms", max(0, time.Since(started).Milliseconds()))
 	}
+}
+
+// IsPublicAPIPath reports whether path belongs to the HTTP API or remote MCP,
+// whose clients read Problem documents rather than readiness documents.
+func IsPublicAPIPath(path string) bool {
+	return path == "/v1" || strings.HasPrefix(path, "/v1/") || path == RemoteMCPPath || strings.HasPrefix(path, RemoteMCPPath+"/")
 }

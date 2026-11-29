@@ -46,3 +46,9 @@ func TestRefuseAPIMaintenanceToleratesNilLogger(t *testing.T) {
 	RefuseAPIMaintenance(nil).ServeHTTP(response, httptest.NewRequest(http.MethodGet, "/v1/memories", nil))
 	assert.Equal(t, http.StatusServiceUnavailable, response.Code)
 }
+
+func TestIsPublicAPIPath(t *testing.T) {
+	for path, want := range map[string]bool{"/v1": true, "/v1/memories": true, "/mcp": true, "/mcp/": true, "/readyz": false, "/livez": false, "/v10": false, "/mcpx": false, "/oauth/token": false, "/.well-known/oauth-authorization-server": false} {
+		assert.Equal(t, want, IsPublicAPIPath(path), path)
+	}
+}

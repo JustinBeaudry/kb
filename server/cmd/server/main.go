@@ -79,6 +79,7 @@ func run(parent context.Context, logger *slog.Logger, telemetry ...*platform.Tel
 	ctx, stop := signal.NotifyContext(parent, os.Interrupt, syscall.SIGTERM)
 	defer stop()
 	var runtime atomic.Pointer[serverRuntime]
+	refuseStarting := handler.RefuseAPIMaintenance(logger)
 	mux := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if r.URL.Path == "/livez" {
 			w.Header().Set("Content-Type", "application/json")
@@ -87,6 +88,12 @@ func run(parent context.Context, logger *slog.Logger, telemetry ...*platform.Tel
 		}
 		current := runtime.Load()
 		if current == nil {
+			// Clients and agents on the public API read a Problem while the
+			// api starts, as they do while maintenance admission is closed.
+			if handler.IsPublicAPIPath(r.URL.Path) {
+				refuseStarting.ServeHTTP(w, r)
+				return
+			}
 			platform.WriteUnready(w, "starting")
 			return
 		}
