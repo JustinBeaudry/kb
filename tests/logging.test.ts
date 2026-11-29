@@ -95,8 +95,9 @@ describe("log rotation", () => {
 
     const rotated = logPath + ".1";
     expect(existsSync(rotated)).toBe(true);
-    expect(statSync(logPath).size).toBeLessThan(2 * 1024 * 1024);
-    const current = readFileSync(logPath, "utf-8").trim();
+    const written = readFileSync(logPath, "utf-8");
+    expect(Buffer.byteLength(written)).toBeLessThan(2 * 1024 * 1024);
+    const current = written.trim();
     expect(current.split("\n").length).toBe(1);
   });
 

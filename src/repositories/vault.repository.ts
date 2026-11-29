@@ -87,18 +87,23 @@ export class FileVaultRepository implements VaultRepository {
     let current = this.root;
     let fd: number | undefined;
     try {
-      for (const [i, segment] of segments.entries()) {
+      for (const segment of segments.slice(0, -1)) {
         current = join(current, segment);
         const stat = lstatSync(current);
-        if (stat.isSymbolicLink()) return fail("path_unsafe");
-        if (i < segments.length - 1 ? !stat.isDirectory() : !stat.isFile()) return fail("path_unsafe");
+        if (stat.isSymbolicLink() || !stat.isDirectory()) return fail("path_unsafe");
       }
-      if (!isWithin(realpathSync(current), this.root)) return fail("path_unsafe");
-      const expected = lstatSync(current);
-      if (expected.size > MAX_VAULT_FILE_BYTES) return fail("too_large");
-      fd = openSync(current, constants.O_RDONLY | constants.O_NOFOLLOW);
+      const target = join(current, segments[segments.length - 1]!);
+      // Open first, without following a link and without blocking on a FIFO,
+      // then check the file that was actually opened. A directory swapped for
+      // a link after the walk resolves outside the root or to another inode,
+      // and either is refused.
+      fd = openSync(target, constants.O_RDONLY | constants.O_NOFOLLOW | constants.O_NONBLOCK);
       const opened = fstatSync(fd);
-      if (opened.ino !== expected.ino || opened.dev !== expected.dev || !opened.isFile()) return fail("path_unsafe");
+      if (!opened.isFile()) return fail("path_unsafe");
+      if (!isWithin(realpathSync(target), this.root)) return fail("path_unsafe");
+      const expected = lstatSync(target);
+      if (opened.ino !== expected.ino || opened.dev !== expected.dev) return fail("path_unsafe");
+      if (opened.size > MAX_VAULT_FILE_BYTES) return fail("too_large");
       const buffer = Buffer.alloc(Math.min(opened.size, MAX_VAULT_FILE_BYTES) + 1);
       let total = 0;
       for (;;) {
