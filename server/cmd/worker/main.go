@@ -2,6 +2,7 @@ package main
 
 import (
 	"context"
+	"errors"
 	"log/slog"
 	"net/http"
 	"os"
@@ -35,7 +36,7 @@ func main() {
 		err = platform.AtStage("health", err)
 	} else {
 		attempt := func(ctx context.Context, hooks startupHooks) error {
-			return runCapture(ctx, logger, captureOptions{health: health, admission: hooks.admission, admitted: hooks.admitted, ready: hooks.ready, telemetry: telemetry})
+			return runCapture(ctx, logger, captureOptions{health: health, admission: hooks.admission, admitted: hooks.admitted, closed: hooks.closed, ready: hooks.ready, telemetry: telemetry})
 		}
 		err = superviseStartup(ctx, logger, defaultStartupRetry, attempt)
 		_ = health.Close()
@@ -53,6 +54,7 @@ type captureOptions struct {
 	health    *workerHealth
 	admission context.Context // bounds only the admission wait when set
 	admitted  func()          // called once maintenance admission is granted
+	closed    func()          // called each time admission is refused because kb is closed for maintenance
 	ready     func()
 	telemetry *platform.Telemetry
 }
@@ -189,7 +191,12 @@ func runCapture(parent context.Context, logger *slog.Logger, opts captureOptions
 	if opts.admission != nil {
 		defer context.AfterFunc(opts.admission, stopAdmission)()
 	}
-	permit, admitted, release, err := platform.WaitForAdmission(admissionCtx, admission, mc.InstanceID, "worker-startup")
+	refused := func(err error) {
+		if opts.closed != nil && errors.Is(err, domain.ErrMaintenance) {
+			opts.closed()
+		}
+	}
+	permit, admitted, release, err := platform.WaitForAdmissionObserving(admissionCtx, admission, mc.InstanceID, "worker-startup", refused)
 	if err != nil {
 		if ctx.Err() != nil {
 			return nil
