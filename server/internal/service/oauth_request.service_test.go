@@ -110,6 +110,8 @@ func TestOAuthAuthorizeRedirectsProtocolErrors(t *testing.T) {
 		"no resource":        {func(in *OAuthAuthorizeInput) { in.Resource = "" }, "invalid_target"},
 		"other resource":     {func(in *OAuthAuthorizeInput) { in.Resource = "https://other.example/mcp" }, "invalid_target"},
 		"resource sub path":  {func(in *OAuthAuthorizeInput) { in.Resource = testIssuer + "/mcp/x" }, "invalid_target"},
+		"api sub path":       {func(in *OAuthAuthorizeInput) { in.Resource = testIssuer + "/v1/status" }, "invalid_target"},
+		"api with slash":     {func(in *OAuthAuthorizeInput) { in.Resource = testIssuer + "/v1/" }, "invalid_target"},
 		"owner capability":   {func(in *OAuthAuthorizeInput) { in.Scope = "project:demo verification:write" }, "invalid_scope"},
 		"unknown scope":      {func(in *OAuthAuthorizeInput) { in.Scope = "admin" }, "invalid_scope"},
 		"bad project":        {func(in *OAuthAuthorizeInput) { in.Scope = "project:<script>" }, "invalid_scope"},
@@ -122,6 +124,19 @@ func TestOAuthAuthorizeRedirectsProtocolErrors(t *testing.T) {
 		assert.Equal(t, tc.code, redirect.Code, name)
 	}
 	assert.Empty(t, f.repo.requests)
+}
+
+func TestOAuthAuthorizeRecordsWhichResourceTheGrantWillReach(t *testing.T) {
+	f := newOAuthFlow(t)
+	a := f.authorize()
+	assert.Equal(t, domain.OAuthResourceMCP, a.Request.Resource)
+
+	in := f.input()
+	in.Resource = testIssuer + "/v1"
+	a, err := f.svc.Authorize(t.Context(), in)
+	require.NoError(t, err)
+	assert.Equal(t, domain.OAuthResourceAPI, a.Request.Resource)
+	assert.Equal(t, domain.OAuthResourceAPI, f.repo.requests[a.Request.ID].Resource, "the binding is stored with the request")
 }
 
 func TestOAuthAuthorizeCapsPendingRequests(t *testing.T) {

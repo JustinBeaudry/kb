@@ -56,6 +56,7 @@ var oauthPages = template.Must(template.New("approve").Parse(`<!doctype html>
 {{else}}<p>It calls itself <strong>{{if .Name}}{{.Name}}{{else}}(no name){{end}}</strong> <span class="unverified">(not verified)</span>.</p>{{end}}
 <p>It asks for projects: <strong>{{if .Projects}}{{.Projects}}{{else}}none named, you choose{{end}}</strong>,
 and capabilities: <strong>{{if .Capabilities}}{{.Capabilities}}{{else}}none named, you choose{{end}}</strong>.</p>
+<p>Its access would work only {{if .API}}with kb's HTTP API, as the kb command line uses it, and not with MCP{{else}}with kb's MCP tools, and not with kb's HTTP API{{end}}.</p>
 <p>Approval code</p>
 <p class="code">{{.Code}}</p>
 <p>Nothing is granted from this page. If you started this and the host above is the app you expect, approve it on the kb host:</p>
@@ -70,7 +71,10 @@ and capabilities: <strong>{{if .Capabilities}}{{.Capabilities}}{{else}}none name
 <p>kb doesn't recognize the app or the address it asked to return to, so nothing was sent back to it. Start again from your app.</p></main></body></html>
 {{end}}`))
 
-type approvalPage struct{ ID, Host, Publisher, Name, Projects, Capabilities, Code string }
+type approvalPage struct {
+	ID, Host, Publisher, Name, Projects, Capabilities, Code string
+	API                                                     bool // the grant's tokens reach /v1/, not /mcp
+}
 
 // serveGrants answers the grant endpoints and reports whether the path was
 // one of them.
@@ -150,6 +154,7 @@ func (h *oauthHandler) authorize(w http.ResponseWriter, r *http.Request, grants 
 	h.page(w, r, http.StatusOK, "approve", approvalPage{
 		ID: req.ID, Host: host, Publisher: publisher, Name: req.ClientName, Code: code,
 		Projects: strings.Join(req.Requested.Projects, ", "), Capabilities: strings.Join(req.Requested.Capabilities, ", "),
+		API: req.Resource == domain.OAuthResourceAPI,
 	}, started)
 }
 

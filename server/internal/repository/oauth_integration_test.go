@@ -71,7 +71,7 @@ func TestOAuthRequestsRealGraph(t *testing.T) {
 	request := func(id, code string, created time.Time) domain.OAuthRequest {
 		return domain.OAuthRequest{
 			ID: id, ApprovalCode: code, ClientID: "oc_1", ClientName: "Example", RedirectURI: "https://client.example/cb",
-			State: "state-" + id, CodeChallenge: "challenge-" + id, CookieDigest: "cookie-" + id,
+			State: "state-" + id, CodeChallenge: "challenge-" + id, CookieDigest: "cookie-" + id, Resource: domain.OAuthResourceAPI,
 			Requested: domain.OAuthScope{Projects: []string{"demo"}, Capabilities: []string{}},
 			Status:    domain.OAuthRequestPending, Granted: domain.OAuthScope{Projects: []string{}, Capabilities: []string{}},
 			CreatedAt: created, ExpiresAt: created.Add(domain.OAuthRequestTTL),
@@ -220,7 +220,7 @@ func TestOAuthGrantsRealGraph(t *testing.T) {
 	assert.ErrorIs(t, err, domain.ErrConflict, "a code is claimed once")
 	assert.Equal(t, "og_1", again.GrantID, "the second claim learns which grant to revoke")
 
-	grant := domain.OAuthGrant{ID: "og_1", ClientID: "oauth-og_1", RegistrationID: "oc_1", RedirectURI: "https://client.example/cb", RefreshDigest: "r1", CreatedAt: at, ExpiresAt: at.Add(720 * time.Hour)}
+	grant := domain.OAuthGrant{ID: "og_1", ClientID: "oauth-og_1", RegistrationID: "oc_1", RedirectURI: "https://client.example/cb", RefreshDigest: "r1", Resource: domain.OAuthResourceAPI, CreatedAt: at, ExpiresAt: at.Add(720 * time.Hour)}
 	assert.ErrorIs(t, within(func(ctx context.Context, tx domain.Tx) error {
 		g := grant
 		g.ID, g.RegistrationID = "og_x", "oc_missing"
@@ -246,6 +246,7 @@ func TestOAuthGrantsRealGraph(t *testing.T) {
 	require.NoError(t, err)
 	assert.Equal(t, grant.ID, got.ID)
 	assert.True(t, grant.ExpiresAt.Equal(got.ExpiresAt))
+	assert.Equal(t, domain.OAuthResourceAPI, got.Resource, "the grant keeps the resource it was approved for")
 	require.NoError(t, within(func(ctx context.Context, tx domain.Tx) error {
 		g, err := repo.FindGrantByClient(ctx, tx, "oauth-og_1")
 		assert.Equal(t, "og_1", g.ID)

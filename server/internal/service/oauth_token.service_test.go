@@ -163,7 +163,13 @@ func newTokenFlow(t *testing.T) *tokenFlow {
 
 // approvedCode runs the flow up to the redirect and returns the code.
 func (f *tokenFlow) approvedCode(ttl time.Duration) string {
+	return f.approvedCodeFor(testIssuer+"/mcp", ttl)
+}
+
+// approvedCodeFor is approvedCode for an authorization request naming resource.
+func (f *tokenFlow) approvedCodeFor(resource string, ttl time.Duration) string {
 	in := f.input()
+	in.Resource = resource
 	in.CodeChallenge = challenge(testVerifier)
 	a, err := f.svc.Authorize(f.t.Context(), in)
 	require.NoError(f.t, err)
@@ -368,6 +374,48 @@ func TestOAuthRevokeEndsTheGrantFromEitherToken(t *testing.T) {
 	require.NoError(t, f.svc.Revoke(t.Context(), "oc_client", strings.Repeat("0", 64)))
 	require.NoError(t, f.svc.Revoke(t.Context(), "oc_client", "short"))
 	requireTokenError(t, f.svc.Revoke(t.Context(), "", "x"), "invalid_request")
+}
+
+func TestOAuthCodeExchangeIssuesAGrantBoundToTheAPI(t *testing.T) {
+	f := newTokenFlow(t)
+	code := f.approvedCodeFor(testIssuer+"/v1", time.Hour)
+	in := f.exchangeInput(code)
+	in.Resource = testIssuer + "/v1"
+	tokens, err := f.svc.Token(t.Context(), in)
+	require.NoError(t, err)
+	p, err := f.principal(tokens.AccessToken)
+	require.NoError(t, err)
+	assert.Equal(t, domain.OAuthResourceAPI, p.Resource)
+
+	refreshed, err := f.svc.Token(t.Context(), OAuthTokenInput{GrantType: "refresh_token", ClientID: "oc_client", RefreshToken: tokens.RefreshToken})
+	require.NoError(t, err)
+	p, err = f.principal(refreshed.AccessToken)
+	require.NoError(t, err)
+	assert.Equal(t, domain.OAuthResourceAPI, p.Resource, "a refresh keeps the binding the owner approved")
+
+	_, err = f.svc.Token(t.Context(), OAuthTokenInput{GrantType: "refresh_token", ClientID: "oc_client", RefreshToken: refreshed.RefreshToken, Resource: testIssuer + "/mcp"})
+	requireTokenError(t, err, "invalid_target", "a refresh naming the other resource")
+	_, err = f.svc.Token(t.Context(), OAuthTokenInput{GrantType: "refresh_token", ClientID: "oc_client", RefreshToken: refreshed.RefreshToken, Resource: testIssuer + "/v1"})
+	require.NoError(t, err, "the refused refresh did not spend the refresh token")
+}
+
+func TestOAuthCodeExchangeRefusesTheOtherResource(t *testing.T) {
+	f := newTokenFlow(t)
+	code := f.approvedCodeFor(testIssuer+"/v1", time.Hour)
+	_, err := f.svc.Token(t.Context(), f.exchangeInput(code))
+	requireTokenError(t, err, "invalid_target", "an API code exchanged for MCP")
+	in := f.exchangeInput(code)
+	in.Resource = testIssuer + "/v1"
+	_, err = f.svc.Token(t.Context(), in)
+	requireTokenError(t, err, "invalid_grant", "the refused code is spent")
+
+	f = newTokenFlow(t)
+	code = f.approvedCodeFor(testIssuer+"/mcp", time.Hour)
+	in = f.exchangeInput(code)
+	in.Resource = testIssuer + "/v1"
+	_, err = f.svc.Token(t.Context(), in)
+	requireTokenError(t, err, "invalid_target", "an MCP code exchanged for the API")
+	assert.Empty(t, f.grants.grants)
 }
 
 func TestOAuthTokenRequestRefusals(t *testing.T) {

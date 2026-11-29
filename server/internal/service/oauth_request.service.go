@@ -14,8 +14,24 @@ import (
 	"github.com/JustinBeaudry/kb/server/internal/domain"
 )
 
-// OAuthResourcePath is the one resource an OAuth grant can name.
-const OAuthResourcePath = "/mcp"
+// OAuthResourcePath is the resource an OAuth grant names to reach kb's MCP
+// endpoint, and OAuthAPIResourcePath the one for kb's HTTP API under /v1/.
+const (
+	OAuthResourcePath    = "/mcp"
+	OAuthAPIResourcePath = "/v1"
+)
+
+// oauthResource maps a resource parameter (RFC 8707) to the binding its
+// tokens carry. Only kb's own two resource URIs are accepted.
+func (s *OAuthService) oauthResource(raw string) (string, bool) {
+	switch raw {
+	case s.issuer + OAuthResourcePath:
+		return domain.OAuthResourceMCP, true
+	case s.issuer + OAuthAPIResourcePath:
+		return domain.OAuthResourceAPI, true
+	}
+	return "", false
+}
 
 const (
 	oauthRequestPruneBatch = 100
@@ -86,8 +102,9 @@ func (s *OAuthService) Authorize(ctx context.Context, in OAuthAuthorizeInput) (O
 	if in.CodeChallengeMethod != "S256" || !domain.ValidCodeChallenge(in.CodeChallenge) {
 		return OAuthAuthorization{}, &OAuthRedirectError{"invalid_request", "PKCE is required: code_challenge_method=S256 with a 43-character code_challenge."}
 	}
-	if in.Resource != s.issuer+OAuthResourcePath {
-		return OAuthAuthorization{}, &OAuthRedirectError{"invalid_target", "resource must be kb's MCP endpoint."}
+	resource, ok := s.oauthResource(in.Resource)
+	if !ok {
+		return OAuthAuthorization{}, &OAuthRedirectError{"invalid_target", "resource must be kb's MCP endpoint or its /v1 API."}
 	}
 	scope, err := domain.ParseOAuthScope(in.Scope)
 	if err != nil {
@@ -96,7 +113,7 @@ func (s *OAuthService) Authorize(ctx context.Context, in OAuthAuthorizeInput) (O
 	cookie := rand.Text()
 	req := domain.OAuthRequest{
 		ID: "or_" + rand.Text(), ClientID: reg.ID, ClientName: reg.ClientName, RedirectURI: in.RedirectURI,
-		State: in.State, CodeChallenge: in.CodeChallenge, Requested: scope, Status: domain.OAuthRequestPending,
+		State: in.State, CodeChallenge: in.CodeChallenge, Requested: scope, Resource: resource, Status: domain.OAuthRequestPending,
 		CookieDigest: oauthDigest(cookie), CreatedAt: now, ExpiresAt: now.Add(domain.OAuthRequestTTL),
 	}
 	err = s.tx.Within(ctx, func(ctx context.Context, tx Tx) error {

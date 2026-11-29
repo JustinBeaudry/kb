@@ -6,6 +6,7 @@ import (
 	"errors"
 	"log/slog"
 	"net/http"
+	"path"
 	"strings"
 	"time"
 
@@ -99,13 +100,17 @@ func authentication(identity Authenticator, access AccessRecorder) echo.Middlewa
 }
 
 // resourceAllows refuses a credential bound to one endpoint everywhere else:
-// an OAuth access token authenticates only at /mcp.
+// an OAuth access token for MCP authenticates only at /mcp, and one for the
+// HTTP API only under /v1/.
 func resourceAllows(p domain.Principal, r *http.Request) bool {
 	switch p.Resource {
 	case "":
 		return true
 	case domain.OAuthResourceMCP:
 		return r.URL.Path == RemoteMCPPath
+	case domain.OAuthResourceAPI:
+		// A path that cleans to something else (/v1/../mcp) is refused.
+		return strings.HasPrefix(r.URL.Path, "/v1/") && path.Clean(r.URL.Path) == r.URL.Path
 	default:
 		return false
 	}

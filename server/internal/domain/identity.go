@@ -22,7 +22,8 @@ type Principal struct {
 	Capabilities []string
 	AuthEpoch    uint64
 	// Resource, when set, binds the credential to one endpoint: an OAuth
-	// access token holds OAuthResourceMCP and authenticates only at /mcp.
+	// access token holds OAuthResourceMCP and authenticates only at /mcp, or
+	// OAuthResourceAPI and authenticates only under /v1/.
 	Resource string `json:",omitempty"`
 }
 
