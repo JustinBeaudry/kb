@@ -62,7 +62,9 @@ func TestOAuthAuthorizeShowsALockedDownApprovalPage(t *testing.T) {
 
 	h := w.Header()
 	assert.Contains(t, h.Get("Content-Security-Policy"), "frame-ancestors 'none'")
-	assert.Contains(t, h.Get("Content-Security-Policy"), "script-src 'self'")
+	assert.Contains(t, h.Get("Content-Security-Policy"), "default-src 'none'")
+	assert.NotContains(t, h.Get("Content-Security-Policy"), "script-src", "the page runs no script at all")
+	assert.NotContains(t, h.Get("Content-Security-Policy"), "connect-src")
 	assert.NotContains(t, h.Get("Content-Security-Policy"), "unsafe-inline")
 	assert.Equal(t, "DENY", h.Get("X-Frame-Options"))
 	assert.Equal(t, "no-referrer", h.Get("Referrer-Policy"))
@@ -92,9 +94,10 @@ func TestOAuthAuthorizeShowsALockedDownApprovalPage(t *testing.T) {
 	assert.Contains(t, body, "ABCD-EFGH")
 	assert.Contains(t, body, "not verified")
 	assert.NotContains(t, body, "<script>alert", "the client's name is escaped")
-	assert.NotContains(t, body, "<script>\n", "no inline script")
+	assert.NotContains(t, body, "<script", "no script, so the continue address is the page's one consumer of the outcome")
+	assert.NotContains(t, body, "approve.js")
 	assert.Contains(t, body, `data-request="or_ABC"`)
-	assert.Contains(t, body, `<meta http-equiv="refresh" content="5;url=/oauth/requests/or_ABC/continue">`, "the page returns to the app without script")
+	assert.Contains(t, body, `<meta http-equiv="refresh" content="3;url=/oauth/requests/or_ABC/continue">`, "the page returns to the app without script")
 	assert.Contains(t, body, `<a href="/oauth/requests/or_ABC/continue">I've approved it, continue</a>`)
 	assert.NotContains(t, body, `url=/oauth/authorize`, "the page never reloads the authorize address, which would start a new request")
 }
@@ -324,16 +327,26 @@ func TestOAuthContinueWorksWithoutScript(t *testing.T) {
 	assert.True(t, strings.HasPrefix(path, OAuthRequestsPath+"or_ABC/"))
 
 	f := newGrantsFake()
-	f.poll = service.OAuthPoll{Pending: true, Code: "ABCDEFGH"}
+	f.auth.Request.ClientID = "https://publisher.example/oauth/client.json"
+	f.auth.Request.Resource = domain.OAuthResourceAPI
+	f.poll = service.OAuthPoll{Pending: true, Request: f.auth.Request}
 	w := cont(f, http.MethodGet, path, cookie)
 	require.Equal(t, http.StatusOK, w.Code)
 	assert.Equal(t, "or_ABC", f.pollID)
 	assert.Equal(t, "browser-cookie", f.pollValue)
 	body := w.Body.String()
 	assert.Contains(t, body, "Waiting for your decision")
-	assert.Contains(t, body, `<meta http-equiv="refresh" content="3">`)
-	assert.Contains(t, body, "ABCD-EFGH", "the owner can still read the code")
+	assert.Contains(t, body, `<meta http-equiv="refresh" content="3;url=/oauth/requests/or_ABC/continue">`, "the page checks this address again")
+	assert.Contains(t, body, `<a href="/oauth/requests/or_ABC/continue">I've approved it, continue</a>`)
+	for _, want := range []string{
+		"An app is asking for access to kb", "app.example", "publisher.example", "&lt;script&gt;alert(1)&lt;/script&gt;",
+		"demo", "retrieval:read", "kb's HTTP API", "ABCD-EFGH",
+		"kb-admin oauth-approve --code ABCD-EFGH", "kb-admin oauth-deny --code ABCD-EFGH", "expires in 10 minutes",
+	} {
+		assert.Contains(t, body, want, "the page shows the whole request again")
+	}
 	assert.NotContains(t, body, "<script")
+	assert.Empty(t, w.Result().Cookies(), "the continue address sets no cookie")
 	assert.Equal(t, oauthPageCSP, w.Header().Get("Content-Security-Policy"))
 	assert.Equal(t, "DENY", w.Header().Get("X-Frame-Options"))
 	assert.Equal(t, "no-referrer", w.Header().Get("Referrer-Policy"))
@@ -370,7 +383,9 @@ func TestOAuthContinueWorksWithoutScript(t *testing.T) {
 	f.pollErr = domain.ErrUnavailable
 	w = cont(f, http.MethodGet, path, cookie)
 	assert.Equal(t, http.StatusServiceUnavailable, w.Code)
-	assert.Contains(t, w.Body.String(), `<meta http-equiv="refresh" content="3">`, "a passing outage is retried by the page itself")
+	assert.Equal(t, "5", w.Header().Get("Retry-After"))
+	assert.Contains(t, w.Body.String(), `<meta http-equiv="refresh" content="5">`, "a passing outage is retried by the page itself")
+	assert.Equal(t, "DENY", w.Header().Get("X-Frame-Options"))
 
 	for _, method := range []string{http.MethodPost, http.MethodPut, http.MethodDelete} {
 		w = cont(newGrantsFake(), method, path, cookie)

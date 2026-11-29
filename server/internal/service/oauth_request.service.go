@@ -38,8 +38,10 @@ const (
 	oauthRequestKeep       = time.Hour
 	maxListedOAuthRequests = 100
 	// maxSameOAuthRequests bounds the stored requests Authorize compares with a
-	// new one. Identical requests are never stored twice, so only requests
-	// that differ in redirect URI, resource or scope can add up here.
+	// new one. The repository matches every parameter before this limit, and
+	// a request with the same parameters is stored again only once the one
+	// before it is no longer live, so the newest, the only one that can be
+	// live, is always among them.
 	maxSameOAuthRequests = 16
 	// MaxOAuthResumeCookies bounds the resume cookies Authorize checks.
 	MaxOAuthResumeCookies = 16
@@ -56,7 +58,7 @@ var ErrOAuthRequestOpen = errors.New("oauth request already open in another brow
 // resume cookies the browser holds from earlier Authorize answers.
 type OAuthAuthorizeInput struct {
 	ClientID, RedirectURI, ResponseType, CodeChallenge, CodeChallengeMethod, State, Resource, Scope string
-	Resume                                                                                         []string
+	Resume                                                                                          []string
 }
 
 // OAuthRedirectError is an error the client learns at its redirect URI
@@ -83,12 +85,12 @@ type OAuthAuthorization struct {
 }
 
 // OAuthPoll is what the approval page learns: still pending, or where to send
-// the browser. While pending, Code is the request's approval code, which the
-// browser polling was shown already.
+// the browser. While pending, Request is the request itself, which the
+// browser asking was shown already, so its page can show it again.
 type OAuthPoll struct {
 	Pending  bool
 	Redirect string
-	Code     string
+	Request  domain.OAuthRequest
 }
 
 // Issuer is kb's public origin, empty when grants are disabled.
@@ -158,10 +160,12 @@ func (s *OAuthService) Authorize(ctx context.Context, in OAuthAuthorizeInput) (O
 		if _, err := s.repo.PruneRequests(ctx, tx, now.Add(-oauthRequestKeep), oauthRequestPruneBatch); err != nil {
 			return err
 		}
-		stored, err := s.repo.FindRequestsFor(ctx, tx, req.ClientID, req.State, req.CodeChallenge, now, maxSameOAuthRequests)
+		stored, err := s.repo.FindRequestsFor(ctx, tx, req, now, maxSameOAuthRequests)
 		if err != nil {
 			return err
 		}
+		// The repository matched the parameters already; checking again here
+		// keeps a looser match from ever handing over another request.
 		stored = slices.DeleteFunc(stored, func(r domain.OAuthRequest) bool { return !sameOAuthRequest(r, req) })
 		for _, r := range stored {
 			if secret, ok := heldCookie(r, in.Resume); ok {
@@ -260,7 +264,7 @@ func (s *OAuthService) Poll(ctx context.Context, id, cookie string) (OAuthPoll, 
 		}
 		poll, err = s.release(ctx, tx, req, now)
 		if poll.Pending {
-			poll.Code = req.ApprovalCode
+			poll.Request = req
 		}
 		return err
 	})

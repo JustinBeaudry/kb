@@ -181,18 +181,25 @@ func (r *OAuthRepository) FindRequest(ctx context.Context, tx domain.Tx, id stri
 	return decodeOAuthRequest(rows[0])
 }
 
-// FindRequestsFor returns up to limit stored requests, of any status, from one
-// client with the given state and PKCE challenge, oldest first. It takes the
+// FindRequestsFor returns up to limit stored requests, of any status, with
+// exactly the parameters of req: client, redirect URI, state, PKCE challenge,
+// resource and requested projects and capabilities, newest first. Every
+// parameter is matched before the limit, so requests that differ only in
+// scope or resource never push a matching one out of the answer. It takes the
 // requests lock first, as AddRequest does, so two identical authorization
 // requests arriving together are checked and stored one at a time.
-func (r *OAuthRepository) FindRequestsFor(ctx context.Context, tx domain.Tx, clientID, state, codeChallenge string, at time.Time, limit int) ([]domain.OAuthRequest, error) {
+func (r *OAuthRepository) FindRequestsFor(ctx context.Context, tx domain.Tx, req domain.OAuthRequest, at time.Time, limit int) ([]domain.OAuthRequest, error) {
 	if limit < 1 {
 		return nil, domain.ErrInvalidInput
 	}
 	rows, err := r.query(ctx, tx, `MERGE (l:OAuthLimit {id:'requests'}) SET l.at = $at
 WITH count(l) AS locked
-MATCH (r:OAuthRequest {clientID:$client, state:$state, codeChallenge:$challenge})
-RETURN `+oauthRequestFields+` ORDER BY r.createdAt, r.id LIMIT $limit`, map[string]any{"at": at.UTC().UnixNano(), "client": clientID, "state": state, "challenge": codeChallenge, "limit": int64(limit)})
+MATCH (r:OAuthRequest {clientID:$client, redirectURI:$redirect, state:$state, codeChallenge:$challenge})
+WHERE coalesce(r.resource, 'mcp') = $resource AND r.requestedProjects = $projects AND r.requestedCapabilities = $capabilities
+RETURN `+oauthRequestFields+` ORDER BY r.createdAt DESC, r.id DESC LIMIT $limit`, map[string]any{
+		"at": at.UTC().UnixNano(), "client": req.ClientID, "redirect": req.RedirectURI, "state": req.State, "challenge": req.CodeChallenge,
+		"resource": req.Resource, "projects": nonNil(req.Requested.Projects), "capabilities": nonNil(req.Requested.Capabilities), "limit": int64(limit),
+	})
 	if err != nil {
 		return nil, err
 	}

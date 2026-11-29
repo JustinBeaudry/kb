@@ -67,7 +67,7 @@ func TestOAuthAuthorizeStoresRequestBoundToBrowser(t *testing.T) {
 	poll, err := f.svc.Poll(t.Context(), req.ID, a.Cookie)
 	require.NoError(t, err)
 	assert.True(t, poll.Pending)
-	assert.Equal(t, req.ApprovalCode, poll.Code, "the waiting page can show the code its browser was shown")
+	assert.Equal(t, req, poll.Request, "the page can show again what its browser was shown")
 	for _, cookie := range []string{"", "wrong", strings.ToUpper(a.Cookie) + "x"} {
 		_, err := f.svc.Poll(t.Context(), req.ID, cookie)
 		assert.ErrorIs(t, err, domain.ErrForbidden, "a poll without the request cookie learns nothing")
@@ -445,4 +445,27 @@ func TestOAuthAuthorizeDistinctParametersMakeDistinctRequests(t *testing.T) {
 		assert.NotEqual(t, a.Cookie, b.Cookie, name)
 	}
 	assert.Len(t, f.repo.requests, 6)
+}
+
+func TestOAuthAuthorizeFindsTheRequestAmongManyWithTheSameState(t *testing.T) {
+	f := newOAuthFlow(t)
+	// Requests that share the state and challenge but ask for other scopes,
+	// stored before the one the browser opens, never hide it.
+	for i := range 2 * maxSameOAuthRequests {
+		in := f.input()
+		in.Scope = fmt.Sprintf("project:other-%02d retrieval:read", i)
+		_, err := f.svc.Authorize(t.Context(), in)
+		require.NoError(t, err, i)
+		f.now = f.now.Add(time.Second)
+	}
+	a := f.authorize()
+	f.now = f.now.Add(time.Second)
+	_, err := f.reload()
+	assert.ErrorIs(t, err, ErrOAuthRequestOpen, "another browser is still refused")
+	_, err = f.reload("wrong")
+	assert.ErrorIs(t, err, ErrOAuthRequestOpen)
+	b, err := f.reload(a.Cookie)
+	require.NoError(t, err)
+	assert.Equal(t, a.Request.ID, b.Request.ID, "the browser that opened it gets it back")
+	assert.Len(t, f.repo.requests, 2*maxSameOAuthRequests+1)
 }

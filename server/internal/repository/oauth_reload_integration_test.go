@@ -4,6 +4,7 @@ import (
 	"crypto/sha256"
 	"encoding/base64"
 	"encoding/json"
+	"fmt"
 	"io"
 	"log/slog"
 	"net/http"
@@ -28,7 +29,8 @@ import (
 // again, as a browser reload or a second open does, against a real graph: the
 // browser that opened it gets the same request and code back and is sent on
 // once the owner decides; another browser is refused while the request is
-// live; identical loads arriving together store one request.
+// live, even among many requests with the same state and other scopes;
+// identical loads arriving together store one request.
 func TestOAuthAuthorizeReloadRealGraph(t *testing.T) {
 	store, _, _ := jobsGraph(t)
 	identities := repository.NewIdentityRepository(store)
@@ -47,14 +49,15 @@ func TestOAuthAuthorizeReloadRealGraph(t *testing.T) {
 	require.NoError(t, err)
 
 	client := &http.Client{CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}
-	address := func(state string) string {
+	scoped := func(state, scope string) string {
 		sum := sha256.Sum256([]byte(strings.Repeat("v", 42) + state))
 		return origin + handler.OAuthAuthorizePath + "?" + url.Values{
 			"client_id": {reg.ID}, "redirect_uri": {redirect}, "response_type": {"code"},
 			"code_challenge": {base64.RawURLEncoding.EncodeToString(sum[:])}, "code_challenge_method": {"S256"},
-			"state": {state}, "resource": {origin + "/v1"}, "scope": {"project:demo status:read"},
+			"state": {state}, "resource": {origin + "/v1"}, "scope": {scope},
 		}.Encode()
 	}
+	address := func(state string) string { return scoped(state, "project:demo status:read") }
 	type page struct {
 		status         int
 		body, location string
@@ -202,4 +205,17 @@ func TestOAuthAuthorizeReloadRealGraph(t *testing.T) {
 		}
 	}
 	assert.Equal(t, 1, ok, statuses)
+
+	// Many requests with the same state and challenge but other scopes,
+	// stored first, never hide the request a browser opened from the lookup.
+	for i := range 20 {
+		require.Equal(t, http.StatusOK, load(scoped("st-5", fmt.Sprintf("project:other-%02d status:read", i))).status, i)
+	}
+	target := load(address("st-5"))
+	require.Equal(t, http.StatusOK, target.status, target.body)
+	assert.Equal(t, http.StatusConflict, load(address("st-5")).status, "another browser is still refused")
+	resumed := load(address("st-5"), target.resume)
+	require.Equal(t, http.StatusOK, resumed.status, resumed.body)
+	assert.Equal(t, target.id, resumed.id, "the browser that opened it gets it back")
+	assert.Equal(t, target.code, resumed.code)
 }
