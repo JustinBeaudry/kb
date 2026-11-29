@@ -3,9 +3,11 @@ name: Uptime
 # while kb is not ready, so the owner hears once per outage rather than once
 # per run. Readiness is false while kb is closed for maintenance, while the api
 # starts, and while a dependency probe fails (docs/runbooks/observability.md).
+# The minutes avoid the top of the hour, when GitHub delays or drops the most
+# scheduled runs.
 on:
   schedule:
-    - cron: '*/15 * * * *'
+    - cron: '7,22,37,52 * * * *'
   workflow_dispatch:
 permissions: {}
 concurrency:
