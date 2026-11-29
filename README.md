@@ -107,7 +107,7 @@ visible. See the [session guide](skills/kb/references/sessions.md).
 | `kb summarize [--json] <manifest>` | Generate or reuse a cached summary |
 | `kb summaries pin\|unpin <session>` | Preserve or unpin a user-edited summary |
 | `kb mark-extracted <file>` | Mark a fully processed manifest extracted |
-| `kb remote {credential-set,orient,search,fetch,status,mcp}` | Explicit remote operations and optional stdio MCP bridge; in-progress source checkout |
+| `kb remote {login,credential-set,orient,search,fetch,status,mcp}` | Explicit remote operations and optional stdio MCP bridge; in-progress source checkout |
 
 Retrieval and session-management commands accept `--vault-path <dir>` / `-p`.
 `capture-session` uses `KB_VAULT` instead of that flag. Commands report failures
