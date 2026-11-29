@@ -177,6 +177,32 @@ describe("kb transfer export and vault-sync without --project", () => {
     await transfer(gateway, ["export", "--project", "other"]);
     expect(gateway.scopes.map((s) => s.project_id)).toEqual(["other"]);
   });
+
+  test("infer the project with the same bearer the export or sync uses", async () => {
+    for (const [action, named] of [["export", false], ["vault-sync", false], ["export", true], ["vault-sync", true]] as const) {
+      // Every read of the profile returns a new bearer, as if it were rotated
+      // mid-run, so a second read would show up as a second bearer.
+      let reads = 0;
+      const rotating: CredentialStore = {
+        async get(account: string): Promise<Result<string, CaptureError>> {
+          if (account !== profileAccount("agent", endpoint)) return { ok: false, error: { code: "credential_unavailable" } };
+          reads++;
+          return { ok: true, value: String(reads).repeat(64) };
+        },
+        async set(): Promise<Result<void, CaptureError>> { return { ok: true, value: undefined }; },
+      };
+      const bearers: string[] = [];
+      const gateway = new ProjectExports({ ok: true, value: ["demo"] });
+      const command = createTransferCommand({ credentials: rotating, gateway: (_origin, agent) => { bearers.push(agent); return gateway; } });
+      const rawArgs = [action, ...(named ? ["--project", "other"] : []), "--out", join(temp(), "out"), "--profile", "agent", "--endpoint", endpoint];
+      const { exitCode, stderr } = await captured(() => runCommand(command, { rawArgs }));
+      expect(stderr).toBe("");
+      expect(exitCode).toBe(0);
+      expect(reads).toBe(1);
+      expect(new Set(bearers)).toEqual(new Set(["1".repeat(64)]));
+      expect(gateway.scopes.map((s) => s.project_id)).toEqual([named ? "other" : "demo"]);
+    }
+  });
 });
 
 test("onlyProject picks a single project and nothing else", () => {

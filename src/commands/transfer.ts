@@ -49,15 +49,16 @@ function intervalMinutes(value: string): number | undefined {
 }
 
 /** The project to export or sync: --project, or else the agent credential's
- * only authorized project, read from the server's status. Several projects,
- * none, or a credential that cannot read its status need --project. */
-async function resolveProject(dependencies: TransferDependencies, named: string | undefined, profile: string, endpoint: string): Promise<{ ok: true; value: string } | { ok: false; code: TransferError["code"] }> {
+ * only authorized project, read from the server's status through the gateway
+ * that already holds this invocation's bearer, so one run uses one
+ * credential. Several projects, none, or a credential that cannot read its
+ * status need --project. */
+async function resolveProject(named: string | undefined, gateway: () => TransferGateway | undefined): Promise<{ ok: true; value: string } | { ok: false; code: TransferError["code"] }> {
   if (named) return { ok: true, value: named };
-  const agent = await token(dependencies.credentials, profile, endpoint);
-  if (!agent) return { ok: false, code: "credential_unavailable" };
-  const gateway = dependencies.gateway(endpoint, agent, undefined);
-  if (!gateway.authorizedProjects) return { ok: false, code: "invalid_input" };
-  const projects = await gateway.authorizedProjects();
+  const holder = gateway();
+  if (!holder) return { ok: false, code: "credential_unavailable" };
+  if (!holder.authorizedProjects) return { ok: false, code: "invalid_input" };
+  const projects = await holder.authorizedProjects();
   if (!projects.ok && projects.error.code !== "forbidden") return { ok: false, code: projects.error.code };
   const project = projects.ok ? onlyProject(projects.value) : null;
   return project ? { ok: true, value: project } : { ok: false, code: "invalid_input" };
@@ -108,13 +109,18 @@ export function createTransferCommand(dependencies: TransferDependencies = { cre
           if (!args.out) return report("invalid_input");
           const { profile, endpoint, out } = args;
           if (args.every !== undefined && intervalMinutes(args.every) === undefined) return report("invalid_input");
-          const project = await resolveProject(dependencies, args.project, profile, endpoint);
+          // Inferring the project reads the bearer once; the first run reuses
+          // that same bearer, so the project and the sync come from one
+          // credential.
+          let first = args.project ? undefined : await token(dependencies.credentials, profile, endpoint);
+          const project = await resolveProject(args.project, () => (first ? dependencies.gateway(endpoint, first, undefined) : undefined));
           if (!project.ok) return report(project.code);
           const scope = { project_id: project.value, ...(args.task ? { task_id: args.task } : {}), ...(args.session ? { session_id: args.session } : {}) };
-          // The credential is read on every run, so a scheduled sync picks up
+          // Later runs read the credential again, so a scheduled sync picks up
           // a rotated bearer without being restarted.
           const runOnce = async () => {
-            const agent = await token(dependencies.credentials, profile, endpoint);
+            const agent = first ?? (await token(dependencies.credentials, profile, endpoint));
+            first = undefined;
             if (!agent) return { ok: false as const, error: { code: "credential_unavailable" as const } };
             return new VaultSyncService(dependencies.gateway(endpoint, agent, undefined), (d) => new FileSyncFolder(d)).sync(scope, out);
           };
@@ -152,7 +158,8 @@ export function createTransferCommand(dependencies: TransferDependencies = { cre
         const agent = await token(dependencies.credentials, args.profile, args.endpoint);
         const evidence = await token(dependencies.credentials, args["evidence-profile"], args.endpoint);
         if (!agent || (action === "apply" && !evidence)) return report("credential_unavailable");
-        const service = new TransferService(dependencies.gateway(args.endpoint, agent, evidence), (p) => FileVaultRepository.open(p), (d) => new FileBundleWriter(d));
+        const gateway = dependencies.gateway(args.endpoint, agent, evidence);
+        const service = new TransferService(gateway, (p) => FileVaultRepository.open(p), (d) => new FileBundleWriter(d));
         if (action === "preview") {
           if (!args.vault || !args.project || !args.task || !args.select || !args.manifest) return report("invalid_input");
           const result = await service.preview({ vaultPath: args.vault, scope: { project_id: args.project, task_id: args.task, ...(args.session ? { session_id: args.session } : {}) }, fileIds: args.select.split(","), includeRaw: !!args["include-raw"], includeSessions: !!args["include-sessions"] });
@@ -171,7 +178,7 @@ export function createTransferCommand(dependencies: TransferDependencies = { cre
           return;
         }
         if (!args.out) return report("invalid_input");
-        const project = await resolveProject(dependencies, args.project, args.profile, args.endpoint);
+        const project = await resolveProject(args.project, () => gateway);
         if (!project.ok) return report(project.code);
         const result = await service.export({ project_id: project.value, ...(args.task ? { task_id: args.task } : {}), ...(args.session ? { session_id: args.session } : {}) }, args.out, { resume: !!args.resume });
         if (!result.ok) return report(result.error.code);

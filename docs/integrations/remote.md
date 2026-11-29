@@ -102,10 +102,30 @@ kb remote search --profile work --endpoint https://memory.example.com \
   --query 'retry policy' --mode evidence --budget 16384
 ```
 
-The server applies the same rule to its own API and MCP tools: a request that
-omits `project_id` uses the credential's only project, and is authorized for it
-exactly as if the caller had named it. A credential granted several projects
-gets `invalid_input` with `project_id is required.`
+The server applies the same rule to its project-scoped calls, and only to
+those. They are the MCP tools `memory_orient`, `memory_search`,
+`memory_submit_candidate`, `memory_checkpoint` and working-mode `memory_fetch`,
+and the API requests `POST /v1/retrieval:orient`, `POST /v1/retrieval:search`,
+`POST /v1/candidates`, `PUT /v1/checkpoints/{id}`, `POST /v1/exports` and
+working-mode `GET /v1/evidence/{id}`. Such a call that omits `project_id` uses
+the credential's only project, and is authorized for it exactly as if the
+caller had named it. Publication-mode `memory_fetch` and
+`GET /v1/evidence/{id}` are not project-scoped: nothing is inferred there, and
+a `project_id` passed to them is refused as invalid.
+
+Remote MCP and the API take the credential's projects from its grant. The
+stdio bridge (`kb-mcp`) learns them by reading authenticated status, so to
+infer a project its credential needs `status:read`; without it, pass
+`project_id` on each project-scoped call.
+
+When the credential is granted several projects, or none, nothing is inferred
+and the call is refused:
+
+- An API request gets HTTP 400 with the problem code `invalid_input` and the
+  message `project_id is required.`
+- An MCP tool call gets a JSON-RPC error with code `-32602` (invalid params),
+  whose message starts with `project_id is required:` and says why the
+  project could not be inferred.
 
 Orientation defaults to `orientation` mode; search defaults to `evidence` mode.
 These use eligible published knowledge, not task-local candidates. To request
