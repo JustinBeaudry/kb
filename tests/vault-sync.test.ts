@@ -1,6 +1,7 @@
 import { afterEach, describe, expect, test } from "bun:test";
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, symlinkSync, utimesSync, writeFileSync } from "node:fs";
-import { hostname, tmpdir } from "node:os";
+import { hostname } from "node:os";
+import { tmpdir } from "./fixtures/tmp";
 import { join } from "node:path";
 import { runCommand } from "citty";
 import { parse as yamlParse } from "yaml";

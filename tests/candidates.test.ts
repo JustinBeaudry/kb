@@ -1,6 +1,6 @@
 import { describe, it, expect, afterEach } from "bun:test";
 import { join } from "node:path";
-import { tmpdir } from "node:os";
+import { tmpdir } from "./fixtures/tmp";
 import { mkdirSync, writeFileSync, rmSync } from "node:fs";
 import { buildTree } from "../src/lib/map/builder";
 import { selectCandidates } from "../src/lib/map/candidates";

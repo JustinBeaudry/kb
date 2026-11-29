@@ -1,7 +1,7 @@
 import { describe, it, expect, afterEach } from "bun:test";
 import { createHash } from "node:crypto";
 import { join } from "node:path";
-import { tmpdir } from "node:os";
+import { tmpdir } from "./fixtures/tmp";
 import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 
 const vaults: string[] = [];

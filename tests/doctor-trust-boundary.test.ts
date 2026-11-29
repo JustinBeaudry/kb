@@ -1,6 +1,7 @@
 import { describe, it, expect, afterEach } from "bun:test";
 import { join } from "node:path";
-import { tmpdir, homedir } from "node:os";
+import { homedir } from "node:os";
+import { tmpdir } from "./fixtures/tmp";
 import { mkdirSync, writeFileSync, rmSync } from "node:fs";
 
 const vaults: string[] = [];

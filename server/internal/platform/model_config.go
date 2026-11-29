@@ -51,12 +51,23 @@ func LoadModelConfig() (ModelConfig, error) {
 	if c.DailyCapMicroUSD, err = optionalInt("KB_MODEL_DAILY_CAP_MICRO_USD", 0, domain.MaxPriceMicroUSDPerMTok); err != nil {
 		return ModelConfig{}, err
 	}
-	hour, err := optionalInt("KB_DIGEST_HOUR_UTC", 0, 23)
-	if err != nil {
+	if c.DigestHourUTC, err = optionalHour("KB_DIGEST_HOUR_UTC"); err != nil {
 		return ModelConfig{}, err
 	}
-	c.DigestHourUTC = int(hour)
 	return c, nil
+}
+
+// optionalHour reads a UTC hour, 0 to 23, defaulting to 0.
+func optionalHour(name string) (int, error) {
+	raw := os.Getenv(name)
+	if raw == "" {
+		return 0, nil
+	}
+	v, err := strconv.Atoi(raw)
+	if err != nil || v < 0 || v > 23 {
+		return 0, domain.ErrInvalidInput
+	}
+	return v, nil
 }
 
 func optionalInt(name string, minimum, maximum int64) (int64, error) {

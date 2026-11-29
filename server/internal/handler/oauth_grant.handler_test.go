@@ -121,9 +121,18 @@ func TestOAuthAuthorizeNeverRedirectsBeforeTheRedirectURIIsKnown(t *testing.T) {
 	assert.Empty(t, w.Header().Get("Location"))
 }
 
-func TestOAuthAuthorizeRedirectsClientErrorsWithStateAndIssuer(t *testing.T) {
+func TestOAuthAuthorizeNeverRedirectsWithoutARegisteredURI(t *testing.T) {
 	f := newGrantsFake()
 	f.authErr = &service.OAuthRedirectError{Code: "invalid_scope", Description: "Unknown scope."}
+	w := httptest.NewRecorder()
+	NewOAuthHandler(f, nil).ServeHTTP(w, httptest.NewRequest(http.MethodGet, OAuthAuthorizePath+authorizeQuery, nil))
+	assert.Equal(t, http.StatusBadRequest, w.Code, "the request's own redirect_uri is never trusted")
+	assert.Empty(t, w.Header().Get("Location"))
+}
+
+func TestOAuthAuthorizeRedirectsClientErrorsWithStateAndIssuer(t *testing.T) {
+	f := newGrantsFake()
+	f.authErr = &service.OAuthRedirectError{Code: "invalid_scope", Description: "Unknown scope.", RedirectURI: "https://app.example/cb?keep=1"}
 	w := httptest.NewRecorder()
 	NewOAuthHandler(f, nil).ServeHTTP(w, httptest.NewRequest(http.MethodGet, OAuthAuthorizePath+authorizeQuery, nil))
 	require.Equal(t, http.StatusFound, w.Code)

@@ -1,7 +1,7 @@
 import { afterEach, describe, expect, test } from "bun:test";
 import { createHash } from "node:crypto";
 import { mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { tmpdir } from "./fixtures/tmp";
 import { join } from "node:path";
 import { runCommand } from "citty";
 import type { CaptureError, CredentialStore, Result } from "../src/capture/types";

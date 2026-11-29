@@ -1,6 +1,6 @@
 import { afterEach, describe, expect, it } from "bun:test";
 import { mkdtempSync, mkdirSync, rmSync, writeFileSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { tmpdir } from "./fixtures/tmp";
 import { join } from "node:path";
 import { parseEnvelope, type Envelope } from "../src/lib/envelope";
 

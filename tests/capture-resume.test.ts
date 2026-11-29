@@ -9,7 +9,7 @@ import {
   statSync,
   writeFileSync,
 } from "node:fs";
-import { tmpdir } from "node:os";
+import { tmpdir } from "./fixtures/tmp";
 import { join } from "node:path";
 import { claudeAdapter } from "../src/adapters/claude";
 import { codexAdapter } from "../src/adapters/codex";

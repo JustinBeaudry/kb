@@ -1,6 +1,6 @@
 import { expect, test } from "bun:test";
 import { mkdtemp, rm, writeFile } from "node:fs/promises";
-import { tmpdir } from "node:os";
+import { tmpdir } from "./fixtures/tmp";
 import { join, resolve } from "node:path";
 
 // Regression: release binaries are built with `bun build --compile`, where the
