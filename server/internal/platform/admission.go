@@ -18,6 +18,13 @@ import (
 // operation returns and before it finishes the permit.
 // Only the wait observes ctx's own deadline being reached before admission.
 func WaitForAdmission(ctx context.Context, a WorkerAdmission, instance, kind string) (domain.OperationPermit, context.Context, domain.PermitHoldRelease, error) {
+	return WaitForAdmissionObserving(ctx, a, instance, kind, nil)
+}
+
+// WaitForAdmissionObserving is WaitForAdmission that passes each refusal it
+// waits out to refused, when refused is set, so a caller can tell kb being
+// closed for maintenance from the supervisor being unreachable.
+func WaitForAdmissionObserving(ctx context.Context, a WorkerAdmission, instance, kind string, refused func(error)) (domain.OperationPermit, context.Context, domain.PermitHoldRelease, error) {
 	for {
 		held, cancel := domain.WithPermitHold(ctx, kind)
 		p, err := a.Admit(held, instance, kind)
@@ -30,6 +37,9 @@ func WaitForAdmission(ctx context.Context, a WorkerAdmission, instance, kind str
 		}
 		if !errors.Is(err, domain.ErrMaintenance) && !errors.Is(err, domain.ErrUnavailable) {
 			return domain.OperationPermit{}, nil, nil, err
+		}
+		if refused != nil {
+			refused(err)
 		}
 		if !waitWorker(ctx, time.Second) {
 			return domain.OperationPermit{}, nil, nil, ctx.Err()

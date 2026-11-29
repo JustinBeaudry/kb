@@ -18,9 +18,13 @@ type startupRetry struct {
 	max     time.Duration // backoff ceiling
 	giveUp  time.Duration // continuous failure before the process exits
 	healthy time.Duration // time serving after ready that resets the failure window
+	// closed is how recently admission must have refused because kb is closed
+	// for maintenance for the startup deadline to keep waiting instead of
+	// stopping the worker. Admission asks again every second.
+	closed time.Duration
 }
 
-var defaultStartupRetry = startupRetry{initial: time.Second, max: 30 * time.Second, giveUp: 15 * time.Minute, healthy: 2 * time.Minute}
+var defaultStartupRetry = startupRetry{initial: time.Second, max: 30 * time.Second, giveUp: 15 * time.Minute, healthy: 2 * time.Minute, closed: 30 * time.Second}
 
 const (
 	attemptStarting int32 = iota
@@ -34,10 +38,12 @@ const (
 // admission on, so work that runs under a granted permit (graph connection,
 // lifecycle recovery and releasing the permit) is never cancelled part way,
 // even when the deadline fires just as the permit arrives. admitted records
-// that the permit was granted; ready marks the worker serving.
+// that the permit was granted; closed records a refusal because kb is closed
+// for maintenance; ready marks the worker serving.
 type startupHooks struct {
 	admission context.Context
 	admitted  func()
+	closed    func()
 	ready     func()
 }
 
@@ -48,7 +54,11 @@ type startupHooks struct {
 //
 // An attempt's admission wait is bounded by what is left of the failure window,
 // so an admission wait that blocks forever (admission retries indefinitely on
-// its own) still ends in worker_stopped.
+// its own) still ends in worker_stopped. The exception is kb being closed for
+// maintenance: that ends only when the owner reopens it, and a worker that
+// stopped meanwhile would stay down after kb reopened, once the platform's
+// restart budget ran out. While admission keeps refusing for maintenance, the
+// deadline keeps waiting and logs worker_waiting_for_maintenance each window.
 // The window and backoff reset only after an attempt served for healthy.
 func superviseStartup(ctx context.Context, logger *slog.Logger, policy startupRetry, attempt func(context.Context, startupHooks) error) error {
 	backoff := policy.initial
@@ -58,7 +68,7 @@ func superviseStartup(ctx context.Context, logger *slog.Logger, policy startupRe
 		if failingSince.IsZero() {
 			failingSince = started
 		}
-		result := runAttempt(ctx, failingSince.Add(policy.giveUp), attempt)
+		result := runAttempt(ctx, logger, policy, failingSince.Add(policy.giveUp), attempt)
 		err, readyAt, timedOut := result.err, result.readyAt, result.timedOut
 		if ctx.Err() != nil {
 			return nil
@@ -102,12 +112,16 @@ type attemptResult struct {
 
 // runAttempt cancels the attempt's admission context at deadline unless it was
 // admitted or became ready first. An attempt that reports admitted after the
-// deadline fired got its permit in time and is not treated as timed out.
-func runAttempt(ctx context.Context, deadline time.Time, attempt func(context.Context, startupHooks) error) attemptResult {
+// deadline fired got its permit in time and is not treated as timed out. A
+// deadline that finds admission refused for maintenance within policy.closed
+// waits another policy.giveUp instead.
+func runAttempt(ctx context.Context, logger *slog.Logger, policy startupRetry, deadline time.Time, attempt func(context.Context, startupHooks) error) attemptResult {
 	admissionCtx, cancelAdmission := context.WithCancel(ctx)
 	defer cancelAdmission()
 	var state atomic.Int32
 	var readyAt atomic.Pointer[time.Time]
+	var closedAt atomic.Int64 // UnixNano of the latest maintenance refusal
+	closed := func() { closedAt.Store(time.Now().UnixNano()) }
 	admitted := func() {
 		_ = state.CompareAndSwap(attemptStarting, attemptAdmitted) || state.CompareAndSwap(attemptTimedOut, attemptAdmitted)
 	}
@@ -120,13 +134,38 @@ func runAttempt(ctx context.Context, deadline time.Time, attempt func(context.Co
 			}
 		}
 	}
-	timer := time.AfterFunc(time.Until(deadline), func() {
-		if state.CompareAndSwap(attemptStarting, attemptTimedOut) {
-			cancelAdmission()
+	finished, exited := make(chan struct{}), make(chan struct{})
+	defer func() {
+		close(finished)
+		<-exited // nothing of this attempt's deadline outlives it
+	}()
+	go func() {
+		defer close(exited)
+		wait, waited := max(time.Until(deadline), 0), time.Duration(0)
+		for {
+			timer := time.NewTimer(wait)
+			select {
+			case <-finished:
+				timer.Stop()
+				return
+			case <-admissionCtx.Done():
+				timer.Stop()
+				return
+			case <-timer.C:
+			}
+			waited += wait
+			if at := closedAt.Load(); at != 0 && time.Since(time.Unix(0, at)) <= policy.closed && state.Load() == attemptStarting {
+				logger.Warn("worker_waiting_for_maintenance", "waited_ms", waited.Milliseconds())
+				wait = policy.giveUp
+				continue
+			}
+			if state.CompareAndSwap(attemptStarting, attemptTimedOut) {
+				cancelAdmission()
+			}
+			return
 		}
-	})
-	defer timer.Stop()
-	err := attempt(ctx, startupHooks{admission: admissionCtx, admitted: admitted, ready: ready})
+	}()
+	err := attempt(ctx, startupHooks{admission: admissionCtx, admitted: admitted, closed: closed, ready: ready})
 	var at time.Time
 	if p := readyAt.Load(); p != nil {
 		at = *p

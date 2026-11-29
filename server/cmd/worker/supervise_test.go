@@ -179,3 +179,53 @@ func TestSuperviseKeepsAPermitGrantedAsTheDeadlineFires(t *testing.T) {
 	})
 	require.NoError(t, err)
 }
+
+func TestSuperviseWaitsOutAMaintenanceClosure(t *testing.T) {
+	// kb stays closed well past the window, then the owner reopens it. The
+	// worker must still be there to start, not stopped at the deadline.
+	var logs bytes.Buffer
+	logger := slog.New(slog.NewJSONHandler(&logs, nil))
+	policy := fastRetry
+	policy.giveUp, policy.closed = 10*time.Millisecond, time.Second
+	err := superviseStartup(t.Context(), logger, policy, func(ctx context.Context, h startupHooks) error {
+		reopens := time.After(60 * time.Millisecond)
+		for {
+			h.closed()
+			select {
+			case <-h.admission.Done():
+				return platform.AtStage("admission", h.admission.Err())
+			case <-reopens:
+				h.admitted()
+				h.ready()
+				return nil
+			case <-time.After(time.Millisecond):
+			}
+		}
+	})
+	require.NoError(t, err)
+	var first map[string]any
+	require.NoError(t, json.Unmarshal([]byte(strings.SplitN(logs.String(), "\n", 2)[0]), &first))
+	assert.Equal(t, "worker_waiting_for_maintenance", first["msg"])
+}
+
+func TestSuperviseStopsWhenMaintenanceGaveWayToAnOutage(t *testing.T) {
+	// One maintenance refusal long ago does not keep a worker waiting on a
+	// supervisor that has since become unreachable.
+	policy := fastRetry
+	policy.giveUp, policy.closed = 20*time.Millisecond, 5*time.Millisecond
+	done := make(chan error, 1)
+	go func() {
+		done <- superviseStartup(t.Context(), slog.New(slog.DiscardHandler), policy, func(_ context.Context, h startupHooks) error {
+			h.closed()
+			<-h.admission.Done()
+			return platform.AtStage("admission", h.admission.Err())
+		})
+	}()
+	select {
+	case err := <-done:
+		require.ErrorIs(t, err, context.DeadlineExceeded)
+		assert.Equal(t, "startup_deadline", platform.FailureStage(err))
+	case <-time.After(5 * time.Second):
+		t.Fatal("supervisor kept waiting on a stale maintenance refusal")
+	}
+}
