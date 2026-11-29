@@ -12,7 +12,7 @@
       "cpu_limit_vcpu": 0.5,
       "memory_limit_mib": 512,
       "port": 8080,
-      "public_ingress": "Railway HTTPS edge only: https://api-production-15a1f.up.railway.app",
+      "public_ingress": "Railway HTTPS edge only: https://kb.beaudry.dev (canonical, custom domain) and https://api-production-15a1f.up.railway.app",
       "transport": "railway-edge",
       "healthcheck": "/livez",
       "readiness": "/readyz",
