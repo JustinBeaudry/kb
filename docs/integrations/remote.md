@@ -268,9 +268,9 @@ What the endpoint guarantees:
 The tools and their outputs are the same as the stdio bridge's below.
 `memory_status` does not report `http_mcp_transport_unavailable` over this
 endpoint. Continuations are signed per API process, so after a restart rerun
-the original request without its continuation. Apps that require OAuth (such
-as Claude.ai and ChatGPT connectors) can't connect yet; OAuth is on the
-roadmap.
+the original request without its continuation. Apps that sign in with OAuth,
+such as Claude and ChatGPT connectors, connect as
+[clients.md](clients.md#apps-that-sign-in-with-oauth) describes.
 
 ## Optional stdio MCP bridge
 
