@@ -229,7 +229,7 @@ func (s *AccessService) ListHost(ctx context.Context, q domain.AccessQuery) (dom
 		}
 		q.After = string(after)
 	}
-	for _, id := range []string{q.ClientID, q.ProjectID} {
+	for _, id := range []string{q.ClientID, q.ProjectID, q.Capability} {
 		if id != "" && !domain.ValidAccessID(id) {
 			return domain.AccessPage{}, domain.ErrInvalidInput
 		}

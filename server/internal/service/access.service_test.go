@@ -186,6 +186,7 @@ func TestAccessServiceListHostValidatesAndPages(t *testing.T) {
 	for _, q := range []domain.AccessQuery{
 		{Limit: -1}, {Limit: 501}, {Since: "27-11-2026"}, {After: "!!"}, {After: strings.Repeat("a", 1025)},
 		{ClientID: " padded"}, {ProjectID: "bad\nid"}, {ClientID: strings.Repeat("a", 257)},
+		{Capability: "mcp:\n"}, {Capability: " mcp:"},
 	} {
 		_, err := s.ListHost(ctx, q)
 		assert.ErrorIs(t, err, domain.ErrInvalidInput, "%+v", q)
@@ -214,6 +215,10 @@ func TestAccessServiceListHostValidatesAndPages(t *testing.T) {
 	_, err = s.ListHost(ctx, domain.AccessQuery{Limit: 2, After: page.Next})
 	require.NoError(t, err)
 	assert.Equal(t, f.list[1].Key(), f.listed[len(f.listed)-1].After)
+
+	_, err = s.ListHost(ctx, domain.AccessQuery{Capability: "mcp:"})
+	require.NoError(t, err)
+	assert.Equal(t, "mcp:", f.listed[len(f.listed)-1].Capability)
 }
 
 func TestAccessServiceListHostRequiresEnrolledOwner(t *testing.T) {

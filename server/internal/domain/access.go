@@ -62,14 +62,17 @@ type AccessBatch struct {
 	Rollups []AccessRollup
 }
 
-// AccessQuery filters the owner's view of the audit trail. Empty client or
-// project means any. Since is an inclusive UTC day (YYYY-MM-DD).
+// AccessQuery filters the owner's view of the audit trail. Empty client,
+// project or capability means any. A capability that ends in ':' matches
+// every capability under that prefix, so "mcp:" selects every remote MCP tool.
+// Since is an inclusive UTC day (YYYY-MM-DD).
 type AccessQuery struct {
-	ClientID  string
-	ProjectID string
-	Since     string
-	Limit     int
-	After     string
+	ClientID   string
+	ProjectID  string
+	Capability string
+	Since      string
+	Limit      int
+	After      string
 }
 
 // AccessPage is one page of rollups, newest day first.

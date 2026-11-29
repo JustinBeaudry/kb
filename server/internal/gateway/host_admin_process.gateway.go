@@ -114,6 +114,7 @@ func childArguments(r domain.HostAdminRequest) ([]string, error) {
 	case "access":
 		add("--client-id", o.ClientID)
 		add("--project", o.ProjectID)
+		add("--capability", o.Capability)
 		add("--since", o.Since)
 		if o.Limit != 0 {
 			args = append(args, "--limit", strconv.Itoa(o.Limit))
