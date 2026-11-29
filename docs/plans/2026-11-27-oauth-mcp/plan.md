@@ -14,7 +14,7 @@ These come from the threat model and are not negotiable:
 2. **A grant is an ordinary scoped client.** It gets an `oauth-<id>` client record with a role of agent, explicit projects and capabilities, and an expiry. Everything that already holds for clients (scope checks, candidate-only writes, revocation on the next request, the access audit trail, the public guard) holds for it without new code paths.
 3. **Tokens are stored as SHA-256 digests only**, like bearers today.
 4. **Every token expires.** Access tokens live 1 hour. Refresh tokens rotate on every use and the grant itself expires after at most 90 days.
-5. **Tokens are bound to kb.** The `resource` parameter (RFC 8707) must name kb's own MCP endpoint, and a token is accepted only there.
+5. **Tokens are bound to kb.** The `resource` parameter (RFC 8707) must name kb's own MCP endpoint, and a token is accepted only there. The kb command line, which speaks kb's HTTP API rather than MCP, names `https://<public host>/v1` instead; its tokens are accepted only on clean `/v1/` paths, never on `/mcp`.
 6. **Nothing a client says about itself is trusted.** Client names and logos from registration are shown to the owner as claims, never as identity.
 
 ## Protocol surface

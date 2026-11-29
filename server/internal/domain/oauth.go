@@ -141,6 +141,9 @@ type OAuthRequest struct {
 	State         string             `json:"-"`
 	CodeChallenge string             `json:"-"`
 	Requested     OAuthScope         `json:"requested"`
+	// Resource is the one endpoint the grant's tokens will reach:
+	// OAuthResourceMCP or OAuthResourceAPI. The owner sees it before approving.
+	Resource string             `json:"resource"`
 	Status        OAuthRequestStatus `json:"status"`
 	Granted       OAuthScope         `json:"granted"`
 	GrantTTL      time.Duration      `json:"-"`
@@ -284,6 +287,9 @@ func alnumOr(r rune, extra string) bool {
 const (
 	// OAuthResourceMCP binds an OAuth access token to kb's /mcp endpoint.
 	OAuthResourceMCP = "mcp"
+	// OAuthResourceAPI binds an OAuth access token to kb's HTTP API under
+	// /v1/, which the kb CLI uses. It reaches no MCP endpoint.
+	OAuthResourceAPI = "api"
 	// OAuthClientPrefix starts the client ID of every OAuth grant.
 	OAuthClientPrefix = "oauth-"
 	// OAuthAccessTokenTTL is the longest an OAuth access token lives.

@@ -79,8 +79,8 @@ func (s *OAuthService) Token(ctx context.Context, in OAuthTokenInput) (OAuthToke
 	if in.ClientID == "" {
 		return OAuthTokens{}, tokenError("invalid_request", "client_id is required.")
 	}
-	if in.Resource != "" && in.Resource != s.issuer+OAuthResourcePath {
-		return OAuthTokens{}, tokenError("invalid_target", "resource must be kb's MCP endpoint.")
+	if _, ok := s.oauthResource(in.Resource); in.Resource != "" && !ok {
+		return OAuthTokens{}, tokenError("invalid_target", "resource must be kb's MCP endpoint or its /v1 API.")
 	}
 	switch in.GrantType {
 	case "authorization_code":
@@ -131,6 +131,16 @@ func (s *OAuthService) exchange(ctx context.Context, in OAuthTokenInput) (OAuthT
 			refused = errInvalidGrant
 			return nil
 		}
+		// A grant's tokens are always bound to one endpoint; an unbound
+		// client record would authenticate everywhere.
+		if req.Resource != domain.OAuthResourceMCP && req.Resource != domain.OAuthResourceAPI {
+			refused = errInvalidGrant
+			return nil
+		}
+		if kind, _ := s.oauthResource(in.Resource); in.Resource != "" && kind != req.Resource {
+			refused = tokenError("invalid_target", "resource must be the one the authorization request named.")
+			return nil
+		}
 		owner, err := hostOwner(ctx, tx, s.clients)
 		if err != nil {
 			return err
@@ -152,7 +162,7 @@ func (s *OAuthService) exchange(ctx context.Context, in OAuthTokenInput) (OAuthT
 		}
 		accessExpires := accessExpiry(now, grantExpires)
 		clientID := domain.OAuthClientPrefix + grantID
-		p := domain.Principal{ClientID: clientID, OwnerID: owner.OwnerID, Role: domain.RoleAgent, ProjectIDs: slices.Clone(req.Granted.Projects), Capabilities: slices.Clone(req.Granted.Capabilities), Resource: domain.OAuthResourceMCP}
+		p := domain.Principal{ClientID: clientID, OwnerID: owner.OwnerID, Role: domain.RoleAgent, ProjectIDs: slices.Clone(req.Granted.Projects), Capabilities: slices.Clone(req.Granted.Capabilities), Resource: req.Resource}
 		// The grant goes first: if its registration is gone, the code is
 		// spent and nothing else is created.
 		switch err := s.grants.AddGrant(ctx, tx, domain.OAuthGrant{ID: grantID, ClientID: clientID, RegistrationID: req.ClientID, RedirectURI: req.RedirectURI, RefreshDigest: TokenDigest(refresh), CreatedAt: now, ExpiresAt: grantExpires}); {

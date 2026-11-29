@@ -283,3 +283,37 @@ func TestOAuthAccessTokenIsRefusedEverywhereButMCP(t *testing.T) {
 	}
 	assert.Equal(t, []string{"oauth-G1"}, services.principals, "only the /mcp call reached a service")
 }
+
+type apiBoundIdentity struct{ remoteMCPIdentity }
+
+func (apiBoundIdentity) Authenticate(_ context.Context, bearer string) (domain.Principal, error) {
+	if bearer != oauthAccessBearer {
+		return domain.Principal{}, domain.ErrUnauthorized
+	}
+	return domain.Principal{ClientID: "oauth-A1", Role: domain.RoleAgent, ProjectIDs: []string{"demo"}, Capabilities: []string{"retrieval:read", "status:read", "memory:export"}, Resource: domain.OAuthResourceAPI}, nil
+}
+
+func TestOAuthAPITokenWorksOnlyUnderV1(t *testing.T) {
+	services := &remoteMCPServices{}
+	e, err := NewServer(apiBoundIdentity{}, nil, services, services, services, nil, services, nil, slog.New(slog.NewJSONHandler(io.Discard, nil)), WithRemoteMCP())
+	require.NoError(t, err)
+
+	req := httptest.NewRequest(http.MethodGet, "/v1/status", nil)
+	req.Header.Set("Authorization", "Bearer "+oauthAccessBearer)
+	rec := httptest.NewRecorder()
+	e.ServeHTTP(rec, req)
+	assert.Equal(t, http.StatusOK, rec.Code, rec.Body.String())
+
+	rec = mcpPost(e, toolCall("memory_status", `{}`), map[string]string{"Authorization": "Bearer " + oauthAccessBearer})
+	assert.Equal(t, http.StatusUnauthorized, rec.Code, "an API token does not reach MCP")
+
+	for _, p := range []string{"/v1/../mcp", "/v1//status", "/v1/./status", "/v1", "/healthz/../v1/status"} {
+		req := httptest.NewRequest(http.MethodGet, "/", nil)
+		req.URL.Path = p
+		req.Header.Set("Authorization", "Bearer "+oauthAccessBearer)
+		rec := httptest.NewRecorder()
+		e.ServeHTTP(rec, req)
+		assert.NotEqual(t, http.StatusOK, rec.Code, p)
+	}
+	assert.Equal(t, []string{"oauth-A1"}, services.principals, "only the clean /v1 call reached a service")
+}

@@ -71,7 +71,7 @@ func TestOAuthRequestsRealGraph(t *testing.T) {
 	request := func(id, code string, created time.Time) domain.OAuthRequest {
 		return domain.OAuthRequest{
 			ID: id, ApprovalCode: code, ClientID: "oc_1", ClientName: "Example", RedirectURI: "https://client.example/cb",
-			State: "state-" + id, CodeChallenge: "challenge-" + id, CookieDigest: "cookie-" + id,
+			State: "state-" + id, CodeChallenge: "challenge-" + id, CookieDigest: "cookie-" + id, Resource: domain.OAuthResourceAPI,
 			Requested: domain.OAuthScope{Projects: []string{"demo"}, Capabilities: []string{}},
 			Status:    domain.OAuthRequestPending, Granted: domain.OAuthScope{Projects: []string{}, Capabilities: []string{}},
 			CreatedAt: created, ExpiresAt: created.Add(domain.OAuthRequestTTL),

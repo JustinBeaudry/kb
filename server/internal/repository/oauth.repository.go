@@ -124,7 +124,7 @@ WITH reg LIMIT $limit DETACH DELETE reg RETURN count(*)`, map[string]any{"now": 
 	return int(n), nil
 }
 
-const oauthRequestFields = `r.id, r.approvalCode, r.clientID, r.clientName, r.redirectURI, r.state, r.codeChallenge, r.requestedProjects, r.requestedCapabilities, r.status, r.grantedProjects, r.grantedCapabilities, r.grantTTL, r.cookieDigest, r.codeDigest, r.codeExpiresAt, r.released, r.createdAt, r.expiresAt, coalesce(r.codeUsed, false), coalesce(r.grantID, ''), coalesce(r.grantExpiresAt, 0)`
+const oauthRequestFields = `r.id, r.approvalCode, r.clientID, r.clientName, r.redirectURI, r.state, r.codeChallenge, r.requestedProjects, r.requestedCapabilities, r.status, r.grantedProjects, r.grantedCapabilities, r.grantTTL, r.cookieDigest, r.codeDigest, r.codeExpiresAt, r.released, r.createdAt, r.expiresAt, coalesce(r.codeUsed, false), coalesce(r.grantID, ''), coalesce(r.grantExpiresAt, 0), coalesce(r.resource, 'mcp')`
 
 // AddRequest stores a pending grant request unless maxPending pending requests
 // are unexpired (ErrBudget) or an unexpired request already holds its approval
@@ -154,8 +154,8 @@ RETURN pending, clash`, map[string]any{"created": req.CreatedAt.UTC().UnixNano()
 	case clash > 0:
 		return domain.ErrConflict
 	}
-	_, err = r.query(ctx, tx, `CREATE (r:OAuthRequest {id:$id, approvalCode:$code, clientID:$client, clientName:$name, redirectURI:$redirect, state:$state, codeChallenge:$challenge, requestedProjects:$projects, requestedCapabilities:$capabilities, status:'pending', grantedProjects:[], grantedCapabilities:[], grantTTL:0, cookieDigest:$cookie, codeDigest:'', codeExpiresAt:0, released:false, createdAt:$created, expiresAt:$expires})`, map[string]any{
-		"id": req.ID, "code": req.ApprovalCode, "client": req.ClientID, "name": req.ClientName, "redirect": req.RedirectURI, "state": req.State, "challenge": req.CodeChallenge,
+	_, err = r.query(ctx, tx, `CREATE (r:OAuthRequest {id:$id, approvalCode:$code, clientID:$client, clientName:$name, redirectURI:$redirect, state:$state, codeChallenge:$challenge, resource:$resource, requestedProjects:$projects, requestedCapabilities:$capabilities, status:'pending', grantedProjects:[], grantedCapabilities:[], grantTTL:0, cookieDigest:$cookie, codeDigest:'', codeExpiresAt:0, released:false, createdAt:$created, expiresAt:$expires})`, map[string]any{
+		"id": req.ID, "code": req.ApprovalCode, "client": req.ClientID, "name": req.ClientName, "redirect": req.RedirectURI, "state": req.State, "challenge": req.CodeChallenge, "resource": req.Resource,
 		"projects": nonNil(req.Requested.Projects), "capabilities": nonNil(req.Requested.Capabilities), "cookie": req.CookieDigest,
 		"created": req.CreatedAt.UTC().UnixNano(), "expires": req.ExpiresAt.UTC().UnixNano(),
 	})
@@ -280,7 +280,7 @@ WITH r LIMIT $limit DETACH DELETE r RETURN count(*)`, map[string]any{"before": b
 
 func decodeOAuthRequest(row *neo4j.Record) (domain.OAuthRequest, error) {
 	v := row.Values
-	if len(v) != 22 {
+	if len(v) != 23 {
 		return domain.OAuthRequest{}, domain.ErrUnavailable
 	}
 	var req domain.OAuthRequest
@@ -292,7 +292,7 @@ func decodeOAuthRequest(row *neo4j.Record) (domain.OAuthRequest, error) {
 		}
 		*dst = s
 	}
-	var ok [15]bool
+	var ok [16]bool
 	req.Requested.Projects, ok[0] = stringList(v[7])
 	req.Requested.Capabilities, ok[1] = stringList(v[8])
 	var status string
@@ -311,6 +311,7 @@ func decodeOAuthRequest(row *neo4j.Record) (domain.OAuthRequest, error) {
 	req.CodeUsed, ok[12] = v[19].(bool)
 	req.GrantID, ok[13] = v[20].(string)
 	grantExpires, ok[14] = v[21].(int64)
+	req.Resource, ok[15] = v[22].(string)
 	for _, good := range ok {
 		if !good {
 			return domain.OAuthRequest{}, domain.ErrUnavailable
