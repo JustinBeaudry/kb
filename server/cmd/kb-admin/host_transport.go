@@ -7,6 +7,8 @@ import (
 	"fmt"
 	"io"
 	"os"
+	"path/filepath"
+	"syscall"
 
 	"github.com/JustinBeaudry/kb/server/internal/domain"
 	"github.com/JustinBeaudry/kb/server/internal/gateway"
@@ -29,6 +31,9 @@ func productionAdminRoute(ctx context.Context, out io.Writer) (adminRoute, func(
 		path := os.Getenv("KB_HOST_ADMIN_SOCKET")
 		if path == "" {
 			path = "/data/kb/control/admin.sock"
+		}
+		if err := dropRootForSocket(path); err != nil {
+			return true, err
 		}
 		client, err := gateway.NewUnixHostAdminClient(path, os.Geteuid())
 		if err != nil {
@@ -110,4 +115,41 @@ func completedAdminOutcome(ctx context.Context, err error) string {
 		return ""
 	}
 	return completedAdminCode(err)
+}
+
+// adminEUID and becomeAdminUser are replaced in tests.
+var (
+	adminEUID       = os.Geteuid
+	becomeAdminUser = gateway.BecomeUser
+)
+
+// dropRootForSocket lets kb-admin run as typed from a root shell on the host,
+// such as a Railway SSH shell: root becomes the host socket's owner before
+// dialing, as kb-supervisor does. It only ever gives privileges up. Anything
+// it can't establish is left to the socket validation that follows, which
+// refuses a socket the current user does not own.
+func dropRootForSocket(path string) error {
+	if adminEUID() != 0 {
+		return nil
+	}
+	dir, err := os.Lstat(filepath.Dir(path))
+	if err != nil {
+		return nil
+	}
+	info, err := os.Lstat(path)
+	if err != nil || info.Mode()&os.ModeSocket == 0 {
+		return nil
+	}
+	stat, ok := info.Sys().(*syscall.Stat_t)
+	if !ok {
+		return nil
+	}
+	uid, gid, drop := gateway.SocketOwnerForRoot(0, dir, stat)
+	if !drop {
+		return nil
+	}
+	if becomeAdminUser(uid, gid) != nil {
+		return domain.ErrForbidden
+	}
+	return nil
 }
