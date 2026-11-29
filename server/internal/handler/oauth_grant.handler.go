@@ -119,8 +119,8 @@ func (h *oauthHandler) authorize(w http.ResponseWriter, r *http.Request, grants 
 		if domain.ValidOAuthState(in.State) {
 			params.Set("state", in.State)
 		}
-		target, ok := appendQuery(in.RedirectURI, params)
-		if !ok {
+		target, ok := appendQuery(redirect.RedirectURI, params)
+		if !ok || redirect.RedirectURI == "" {
 			h.page(w, r, http.StatusBadRequest, "invalid", nil, started)
 			return
 		}

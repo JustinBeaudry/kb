@@ -122,6 +122,7 @@ func TestOAuthAuthorizeRedirectsProtocolErrors(t *testing.T) {
 		var redirect *OAuthRedirectError
 		require.ErrorAs(t, err, &redirect, name)
 		assert.Equal(t, tc.code, redirect.Code, name)
+		assert.Equal(t, in.RedirectURI, redirect.RedirectURI, "errors go only to the registered URI the request matched: %s", name)
 	}
 	assert.Empty(t, f.repo.requests)
 }
@@ -148,6 +149,7 @@ func TestOAuthAuthorizeCapsPendingRequests(t *testing.T) {
 	var redirect *OAuthRedirectError
 	require.ErrorAs(t, err, &redirect)
 	assert.Equal(t, "temporarily_unavailable", redirect.Code)
+	assert.Equal(t, f.input().RedirectURI, redirect.RedirectURI)
 
 	f2 := newOAuthFlow(t)
 	f2.repo.clashes = 2

@@ -131,6 +131,7 @@ func TestOAuthMetadataRegistrationsShareTheRegistrationCap(t *testing.T) {
 	var redirect *OAuthRedirectError
 	require.ErrorAs(t, err, &redirect, "the redirect URI is known by now, so the client hears it should retry")
 	assert.Equal(t, "temporarily_unavailable", redirect.Code)
+	assert.Equal(t, metadataInput(f).RedirectURI, redirect.RedirectURI)
 }
 
 func TestClientMetadataCacheHonorsBoundedLifetimesAndSize(t *testing.T) {

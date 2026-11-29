@@ -64,7 +64,8 @@ func (s *OAuthService) metadataRegistration(ctx context.Context, clientID, redir
 	if err != nil {
 		return domain.OAuthRegistration{}, err
 	}
-	if redirectURI == "" || !slices.Contains(meta.redirectURIs, redirectURI) {
+	registered := slices.Index(meta.redirectURIs, redirectURI)
+	if redirectURI == "" || registered < 0 {
 		return domain.OAuthRegistration{}, domain.ErrUnauthorized
 	}
 	reg := domain.OAuthRegistration{ID: clientID, RedirectURIs: meta.redirectURIs, ClientName: meta.name, CreatedAt: now, ExpiresAt: now.Add(domain.OAuthRegistrationTTL)}
@@ -75,7 +76,7 @@ func (s *OAuthService) metadataRegistration(ctx context.Context, clientID, redir
 		return s.repo.PutMetadataRegistration(ctx, tx, reg, domain.MaxPendingOAuthRegistrations)
 	})
 	if errors.Is(err, domain.ErrBudget) {
-		return domain.OAuthRegistration{}, &OAuthRedirectError{"temporarily_unavailable", "Too many apps are waiting for the owner. Try again later."}
+		return domain.OAuthRegistration{}, &OAuthRedirectError{Code: "temporarily_unavailable", Description: "Too many apps are waiting for the owner. Try again later.", RedirectURI: meta.redirectURIs[registered]}
 	}
 	if err != nil {
 		return domain.OAuthRegistration{}, err
