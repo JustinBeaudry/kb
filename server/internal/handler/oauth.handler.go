@@ -69,6 +69,10 @@ func RefuseOAuthMaintenance(logger *slog.Logger) http.HandlerFunc {
 		started := time.Now()
 		r = withOAuthRequestID(w, r)
 		setOAuthHeaders(w.Header())
+		if isOAuthContinue(r) {
+			writeOAuthRetryPage(w, r, logger, started, time.Now, http.StatusServiceUnavailable, 30)
+			return
+		}
 		w.Header().Set("Retry-After", "30")
 		writeOAuthError(w, r, logger, started, time.Now, http.StatusServiceUnavailable, "temporarily_unavailable", "kb is in maintenance. Retry later.")
 	}
@@ -114,6 +118,10 @@ func (g *oauthGuard) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	r = withOAuthRequestID(w, r)
 	setOAuthHeaders(w.Header())
 	if !g.acquire() {
+		if isOAuthContinue(r) {
+			writeOAuthRetryPage(w, r, g.logger, started, g.now, http.StatusTooManyRequests, 1)
+			return
+		}
 		w.Header().Set("Retry-After", "1")
 		writeOAuthError(w, r, g.logger, started, g.now, http.StatusTooManyRequests, "temporarily_unavailable", "Too many OAuth requests. Retry after one second.")
 		return

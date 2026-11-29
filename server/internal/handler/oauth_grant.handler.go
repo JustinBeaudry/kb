@@ -6,8 +6,10 @@ import (
 	"encoding/json"
 	"errors"
 	"html/template"
+	"log/slog"
 	"net/http"
 	"net/url"
+	"strconv"
 	"strings"
 	"time"
 
@@ -26,26 +28,47 @@ const (
 	OAuthAuthorizePath = OAuthPathPrefix + "authorize"
 	// OAuthRequestsPath is polled by the approval page.
 	OAuthRequestsPath = OAuthPathPrefix + "requests/"
-	oauthStaticPath   = OAuthPathPrefix + "static/"
+	// OAuthContinueSuffix, after a request's poll path, is where the approval
+	// page sends the browser: a top-level navigation that answers with the
+	// outcome, or with the approval page again, reloading itself, until then.
+	// The page runs no script, so this is the one place its outcome is
+	// released.
+	OAuthContinueSuffix = "/continue"
+	// oauthContinueRefresh is the seconds before the approval page loads the
+	// continue address, and loads it again while the request is pending.
+	oauthContinueRefresh = "3"
+	// oauthUnavailableRetry is the seconds a continue address that kb could not
+	// answer waits before trying again.
+	oauthUnavailableRetry = 5
+	oauthStaticPath       = OAuthPathPrefix + "static/"
 	// OAuthRequestCookie binds a request to the browser that started it.
 	OAuthRequestCookie = "__Secure-kb_oauth_request"
+	// OAuthResumeCookiePrefix names the cookie, one per request and sent only
+	// to the authorize path, that lets the browser that started a request load
+	// the same authorization address again and get that request back. It holds
+	// the same secret as the request's poll cookie.
+	OAuthResumeCookiePrefix = "__Secure-kb_oauth_resume_"
 
-	oauthPageCSP = "default-src 'none'; script-src 'self'; style-src 'self'; connect-src 'self'; img-src 'none'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'"
+	oauthPageCSP = "default-src 'none'; style-src 'self'; img-src 'none'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'"
 )
 
-// OAuthGrants starts grant requests and answers the approval page's poll.
+// OAuthGrants starts grant requests and answers the approval page's checks.
 type OAuthGrants interface {
 	Issuer() string
 	Authorize(context.Context, service.OAuthAuthorizeInput) (service.OAuthAuthorization, error)
 	Poll(ctx context.Context, id, cookie string) (service.OAuthPoll, error)
 }
 
+// No page loads approve.js any more: the approval page runs no script, so its
+// continue address is the one place the outcome is released. The file, and
+// the JSON poll it reads, stay served for compatibility.
+//
 //go:embed oauthpage/approve.js oauthpage/approve.css
 var oauthStatic embed.FS
 
 var oauthPages = template.Must(template.New("approve").Parse(`<!doctype html>
 <html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Approve access to kb</title><link rel="stylesheet" href="/oauth/static/approve.css"></head>
+<title>Approve access to kb</title><meta http-equiv="refresh" content="{{.Refresh}};url={{.Continue}}"><link rel="stylesheet" href="/oauth/static/approve.css"></head>
 <body><main id="kb-request" data-request="{{.ID}}">
 <h1>An app is asking for access to kb</h1>
 <p>It will send you back to</p>
@@ -62,18 +85,66 @@ and capabilities: <strong>{{if .Capabilities}}{{.Capabilities}}{{else}}none name
 <p>Nothing is granted from this page. If you started this and the host above is the app you expect, approve it on the kb host:</p>
 <pre>kb-admin oauth-approve --code {{.Code}} --project PROJECT --capabilities retrieval:read --ttl 720h</pre>
 <p>or refuse it with <code>kb-admin oauth-deny --code {{.Code}}</code>. If you did not start this, close this page. The request expires in 10 minutes.</p>
-<p id="kb-status" role="status">Waiting for your decision.</p>
-</main><script src="/oauth/static/approve.js"></script></body></html>
+<p role="status">Waiting for your decision. This page checks again every few seconds and returns you to the app once you decide.</p>
+<p><a href="{{.Continue}}">I've approved it, continue</a></p>
+</main></body></html>
 {{define "invalid"}}<!doctype html>
 <html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Invalid request</title><link rel="stylesheet" href="/oauth/static/approve.css"></head>
 <body><main><h1>This sign-in link isn't valid</h1>
 <p>kb doesn't recognize the app or the address it asked to return to, so nothing was sent back to it. Start again from your app.</p></main></body></html>
+{{end}}
+{{define "opened"}}<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Sign-in already open</title><link rel="stylesheet" href="/oauth/static/approve.css"></head>
+<body><main><h1>This sign-in is already open in another browser</h1>
+<p>kb shows a sign-in's approval code, and sends the answer back to the app, only in the browser that opened this address first. Go back to that browser to finish.</p>
+<p>If you can't get back to it, start again from your app. Nothing was granted from this page.</p></main></body></html>
+{{end}}
+{{define "retry"}}<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Checking again shortly</title><meta http-equiv="refresh" content="{{.}}"><link rel="stylesheet" href="/oauth/static/approve.css"></head>
+<body><main><h1>kb is busy for a moment</h1>
+<p role="status">This page checks again in {{.}} seconds and returns you to the app once you decide. Keep it open.</p></main></body></html>
+{{end}}
+{{define "gone"}}<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Request no longer active</title><link rel="stylesheet" href="/oauth/static/approve.css"></head>
+<body><main><h1>This request is no longer active</h1>
+<p>It finished, expired, or belongs to another browser. If another window of this browser already returned to the app, you can close this one; otherwise start again from your app.</p></main></body></html>
+{{end}}
+{{define "finished"}}<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Sign-in finished</title><link rel="stylesheet" href="/oauth/static/approve.css"></head>
+<body><main><h1>This sign-in has finished</h1>
+<p>kb already sent this browser back to the app with the answer. You can close this page. To sign in again, start again from your app.</p></main></body></html>
 {{end}}`))
 
 type approvalPage struct {
 	ID, Host, Publisher, Name, Projects, Capabilities, Code string
-	API                                                     bool // the grant's tokens reach /v1/, not /mcp
+	Continue, Refresh                                       string // where, and after how many seconds, the page checks again
+	API                                                     bool   // the grant's tokens reach /v1/, not /mcp
+}
+
+// newApprovalPage describes a pending request for the approval page, which
+// the authorize address and the continue address both show.
+func newApprovalPage(req domain.OAuthRequest) approvalPage {
+	host := ""
+	if u, err := url.Parse(req.RedirectURI); err == nil {
+		host = u.Host
+	}
+	publisher := ""
+	if domain.IsClientMetadataID(req.ClientID) {
+		if u, err := url.Parse(req.ClientID); err == nil {
+			publisher = u.Host
+		}
+	}
+	return approvalPage{
+		ID: req.ID, Host: host, Publisher: publisher, Name: req.ClientName, Code: displayCode(req.ApprovalCode),
+		Continue: OAuthRequestsPath + url.PathEscape(req.ID) + OAuthContinueSuffix, Refresh: oauthContinueRefresh,
+		Projects: strings.Join(req.Requested.Projects, ", "), Capabilities: strings.Join(req.Requested.Capabilities, ", "),
+		API: req.Resource == domain.OAuthResourceAPI,
+	}
 }
 
 // serveGrants answers the grant endpoints and reports whether the path was
@@ -93,7 +164,12 @@ func (h *oauthHandler) serveGrants(w http.ResponseWriter, r *http.Request, grant
 			writeOAuthError(w, r, h.logger, started, h.now, http.StatusMethodNotAllowed, "invalid_request", "Use GET.")
 			return true
 		}
-		h.poll(w, r, grants, strings.TrimPrefix(r.URL.Path, OAuthRequestsPath), started)
+		rest := strings.TrimPrefix(r.URL.Path, OAuthRequestsPath)
+		if id, ok := strings.CutSuffix(rest, OAuthContinueSuffix); ok {
+			h.continueRequest(w, r, grants, id, started)
+			return true
+		}
+		h.poll(w, r, grants, rest, started)
 	case r.URL.Path == oauthStaticPath+"approve.js" || r.URL.Path == oauthStaticPath+"approve.css":
 		h.static(w, r, strings.TrimPrefix(r.URL.Path, oauthStaticPath), started)
 	default:
@@ -109,11 +185,19 @@ func (h *oauthHandler) authorize(w http.ResponseWriter, r *http.Request, grants 
 		CodeChallenge: q.Get("code_challenge"), CodeChallengeMethod: q.Get("code_challenge_method"),
 		State: q.Get("state"), Resource: q.Get("resource"), Scope: q.Get("scope"),
 	}
+	for _, c := range r.Cookies() {
+		if strings.HasPrefix(c.Name, OAuthResumeCookiePrefix) && c.Value != "" && len(in.Resume) < service.MaxOAuthResumeCookies {
+			in.Resume = append(in.Resume, c.Value)
+		}
+	}
 	setPageHeaders(w.Header())
 	a, err := grants.Authorize(r.Context(), in)
 	var redirect *service.OAuthRedirectError
 	switch {
 	case err == nil:
+	case errors.Is(err, service.ErrOAuthRequestOpen):
+		h.page(w, r, http.StatusConflict, "opened", nil, started)
+		return
 	case errors.As(err, &redirect):
 		params := url.Values{"error": {redirect.Code}, "error_description": {redirect.Description}, "iss": {grants.Issuer()}}
 		if domain.ValidOAuthState(in.State) {
@@ -136,26 +220,31 @@ func (h *oauthHandler) authorize(w http.ResponseWriter, r *http.Request, grants 
 		return
 	}
 	req := a.Request
-	host := ""
-	if u, err := url.Parse(req.RedirectURI); err == nil {
-		host = u.Host
+	switch {
+	case a.Redirect != "":
+		// The browser that opened this request loaded it again after the
+		// owner decided, or after it expired: send it on, as the poll would.
+		http.Redirect(w, r, a.Redirect, http.StatusFound)
+		h.log(r, http.StatusFound, started)
+		return
+	case a.Finished:
+		h.page(w, r, http.StatusOK, "finished", nil, started)
+		return
 	}
-	http.SetCookie(w, &http.Cookie{Name: OAuthRequestCookie, Value: a.Cookie, Path: OAuthRequestsPath + req.ID, MaxAge: int((domain.OAuthRequestTTL + oauthRequestCookieGrace).Seconds()), Secure: true, HttpOnly: true, SameSite: http.SameSiteStrictMode})
-	publisher := ""
-	if domain.IsClientMetadataID(req.ClientID) {
-		if u, err := url.Parse(req.ClientID); err == nil {
-			publisher = u.Host
-		}
-	}
-	code := req.ApprovalCode
+	// Both cookies last until the request's own expiry plus the grace, however
+	// often the page is reloaded.
+	maxAge := max(1, int(req.ExpiresAt.Add(oauthRequestCookieGrace).Sub(h.now()).Seconds()))
+	http.SetCookie(w, &http.Cookie{Name: OAuthRequestCookie, Value: a.Cookie, Path: OAuthRequestsPath + req.ID, MaxAge: maxAge, Secure: true, HttpOnly: true, SameSite: http.SameSiteStrictMode})
+	http.SetCookie(w, &http.Cookie{Name: OAuthResumeCookiePrefix + req.ID, Value: a.Cookie, Path: OAuthAuthorizePath, MaxAge: maxAge, Secure: true, HttpOnly: true, SameSite: http.SameSiteStrictMode})
+	h.page(w, r, http.StatusOK, "approve", newApprovalPage(req), started)
+}
+
+// displayCode splits an approval code in two halves for reading.
+func displayCode(code string) string {
 	if len(code) == domain.OAuthApprovalCodeLength {
-		code = code[:4] + "-" + code[4:]
+		return code[:4] + "-" + code[4:]
 	}
-	h.page(w, r, http.StatusOK, "approve", approvalPage{
-		ID: req.ID, Host: host, Publisher: publisher, Name: req.ClientName, Code: code,
-		Projects: strings.Join(req.Requested.Projects, ", "), Capabilities: strings.Join(req.Requested.Capabilities, ", "),
-		API: req.Resource == domain.OAuthResourceAPI,
-	}, started)
+	return code
 }
 
 func (h *oauthHandler) page(w http.ResponseWriter, r *http.Request, status int, name string, data any, started time.Time) {
@@ -165,13 +254,66 @@ func (h *oauthHandler) page(w http.ResponseWriter, r *http.Request, status int, 
 	h.log(r, status, started)
 }
 
-func (h *oauthHandler) poll(w http.ResponseWriter, r *http.Request, grants OAuthGrants, id string, started time.Time) {
+// requestCookie returns the request's poll cookie, or "" when the request ID
+// is malformed or the browser sent none.
+func requestCookie(r *http.Request, id string) string {
 	cookie, _ := r.Cookie(OAuthRequestCookie)
-	value := ""
-	if cookie != nil {
-		value = cookie.Value
+	if cookie == nil || id == "" || len(id) > 64 || strings.Contains(id, "/") {
+		return ""
 	}
-	if id == "" || len(id) > 64 || strings.Contains(id, "/") || value == "" {
+	return cookie.Value
+}
+
+// continueRequest answers the approval page's navigation, bound to the same
+// cookie as the poll: a 303 to the outcome once the owner decides or the
+// request expires, the approval page again, reloading this address, while it
+// is pending, and a page saying the request is gone otherwise.
+func (h *oauthHandler) continueRequest(w http.ResponseWriter, r *http.Request, grants OAuthGrants, id string, started time.Time) {
+	setPageHeaders(w.Header())
+	value := requestCookie(r, id)
+	if value == "" {
+		h.page(w, r, http.StatusNotFound, "gone", nil, started)
+		return
+	}
+	poll, err := grants.Poll(r.Context(), id, value)
+	switch {
+	case err == nil:
+	case errors.Is(err, domain.ErrForbidden):
+		h.page(w, r, http.StatusNotFound, "gone", nil, started)
+		return
+	default:
+		writeOAuthRetryPage(w, r, h.logger, started, h.now, http.StatusServiceUnavailable, oauthUnavailableRetry)
+		return
+	}
+	if !poll.Pending {
+		http.Redirect(w, r, poll.Redirect, http.StatusSeeOther)
+		h.log(r, http.StatusSeeOther, started)
+		return
+	}
+	h.page(w, r, http.StatusOK, "approve", newApprovalPage(poll.Request), started)
+}
+
+// isOAuthContinue reports whether r is a GET of a request's continue address,
+// a page the browser shows, where an early refusal must keep it checking.
+func isOAuthContinue(r *http.Request) bool {
+	return r.Method == http.MethodGet && strings.HasPrefix(r.URL.Path, OAuthRequestsPath) && strings.HasSuffix(r.URL.Path, OAuthContinueSuffix)
+}
+
+// writeOAuthRetryPage answers a continue address kb cannot serve right now
+// with a page that loads it again after the Retry-After seconds, so a waiting
+// browser keeps checking instead of stopping at an error.
+func writeOAuthRetryPage(w http.ResponseWriter, r *http.Request, logger *slog.Logger, started time.Time, now func() time.Time, status, seconds int) {
+	setPageHeaders(w.Header())
+	w.Header().Set("Retry-After", strconv.Itoa(seconds))
+	w.Header().Set("Content-Type", "text/html; charset=utf-8")
+	w.WriteHeader(status)
+	_ = oauthPages.ExecuteTemplate(w, "retry", strconv.Itoa(seconds))
+	logOAuth(r, logger, status, started, now)
+}
+
+func (h *oauthHandler) poll(w http.ResponseWriter, r *http.Request, grants OAuthGrants, id string, started time.Time) {
+	value := requestCookie(r, id)
+	if value == "" {
 		writeOAuthError(w, r, h.logger, started, h.now, http.StatusNotFound, "not_found", "No such request.")
 		return
 	}

@@ -202,3 +202,51 @@ func TestOAuthGuardAdmitsEachRequestAndAnswersMaintenanceInOAuthTerms(t *testing
 	assert.NotEmpty(t, w.Header().Get("Retry-After"))
 	assert.Equal(t, 1, served, "nothing runs outside admission")
 }
+
+func TestOAuthContinueKeepsCheckingWhenRefusedEarly(t *testing.T) {
+	continuePath := OAuthRequestsPath + "or_ABC" + OAuthContinueSuffix
+	retryPage := func(t *testing.T, w *httptest.ResponseRecorder, status int, seconds string) {
+		t.Helper()
+		require.Equal(t, status, w.Code)
+		assert.Equal(t, seconds, w.Header().Get("Retry-After"))
+		assert.True(t, strings.HasPrefix(w.Header().Get("Content-Type"), "text/html"))
+		assert.Contains(t, w.Body.String(), `<meta http-equiv="refresh" content="`+seconds+`">`, "the waiting page loads itself again")
+		assert.NotContains(t, w.Body.String(), "<script")
+		assert.Equal(t, oauthPageCSP, w.Header().Get("Content-Security-Policy"))
+		assert.Equal(t, "DENY", w.Header().Get("X-Frame-Options"))
+		assert.Equal(t, "no-referrer", w.Header().Get("Referrer-Policy"))
+		assert.Equal(t, "no-store", w.Header().Get("Cache-Control"))
+		assert.Empty(t, w.Header().Get("Access-Control-Allow-Origin"))
+	}
+
+	t.Run("rate limited", func(t *testing.T) {
+		now := time.Date(2026, 11, 27, 9, 0, 0, 0, time.UTC)
+		g := newOAuthGuard(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) { w.WriteHeader(201) }), nil, func() time.Time { return now })
+		for range oauthRequestBurst {
+			w := httptest.NewRecorder()
+			g.ServeHTTP(w, httptest.NewRequest(http.MethodGet, continuePath, nil))
+			require.Equal(t, 201, w.Code)
+		}
+		w := httptest.NewRecorder()
+		g.ServeHTTP(w, httptest.NewRequest(http.MethodGet, continuePath, nil))
+		retryPage(t, w, http.StatusTooManyRequests, "1")
+
+		for _, r := range []*http.Request{httptest.NewRequest(http.MethodGet, OAuthRequestsPath+"or_ABC", nil), httptest.NewRequest(http.MethodPost, continuePath, nil), registerRequest(`{}`)} {
+			w := httptest.NewRecorder()
+			g.ServeHTTP(w, r)
+			require.Equal(t, http.StatusTooManyRequests, w.Code, r.URL.Path)
+			assert.Contains(t, w.Body.String(), "temporarily_unavailable", "only the continue page's GET is answered with a page")
+		}
+	})
+
+	t.Run("maintenance", func(t *testing.T) {
+		w := httptest.NewRecorder()
+		RefuseOAuthMaintenance(nil).ServeHTTP(w, httptest.NewRequest(http.MethodGet, continuePath, nil))
+		retryPage(t, w, http.StatusServiceUnavailable, "30")
+
+		w = httptest.NewRecorder()
+		RefuseOAuthMaintenance(nil).ServeHTTP(w, httptest.NewRequest(http.MethodGet, OAuthRequestsPath+"or_ABC", nil))
+		require.Equal(t, http.StatusServiceUnavailable, w.Code)
+		assert.Contains(t, w.Body.String(), "temporarily_unavailable")
+	})
+}

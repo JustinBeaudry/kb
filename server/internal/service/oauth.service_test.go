@@ -2,6 +2,7 @@ package service
 
 import (
 	"context"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -74,6 +75,22 @@ func (f *oauthRepoFake) FindRequest(_ context.Context, _ Tx, id string) (domain.
 		return domain.OAuthRequest{}, domain.ErrForbidden
 	}
 	return r, nil
+}
+
+func (f *oauthRepoFake) FindRequestsFor(_ context.Context, _ Tx, req domain.OAuthRequest, _ time.Time, limit int) ([]domain.OAuthRequest, error) {
+	var out []domain.OAuthRequest
+	for _, r := range f.requests {
+		if sameOAuthRequest(r, req) {
+			out = append(out, r)
+		}
+	}
+	slices.SortFunc(out, func(a, b domain.OAuthRequest) int {
+		if c := b.CreatedAt.Compare(a.CreatedAt); c != 0 {
+			return c
+		}
+		return strings.Compare(b.ID, a.ID)
+	})
+	return out[:min(len(out), limit)], nil
 }
 
 func (f *oauthRepoFake) FindPendingRequest(_ context.Context, _ Tx, code string, now time.Time) (domain.OAuthRequest, error) {

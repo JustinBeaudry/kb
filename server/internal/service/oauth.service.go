@@ -17,6 +17,7 @@ type OAuthRepository interface {
 	PruneRegistrations(ctx context.Context, tx Tx, now time.Time, limit int) (int, error)
 	AddRequest(ctx context.Context, tx Tx, req domain.OAuthRequest, maxPending int) error
 	FindRequest(ctx context.Context, tx Tx, id string) (domain.OAuthRequest, error)
+	FindRequestsFor(ctx context.Context, tx Tx, req domain.OAuthRequest, at time.Time, limit int) ([]domain.OAuthRequest, error)
 	FindPendingRequest(ctx context.Context, tx Tx, code string, now time.Time) (domain.OAuthRequest, error)
 	ListPendingRequests(ctx context.Context, tx Tx, now time.Time, limit int) ([]domain.OAuthRequest, error)
 	DecideRequest(ctx context.Context, tx Tx, id string, status domain.OAuthRequestStatus, granted domain.OAuthScope, ttl time.Duration, now time.Time) error

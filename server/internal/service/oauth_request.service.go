@@ -37,11 +37,28 @@ const (
 	oauthRequestPruneBatch = 100
 	oauthRequestKeep       = time.Hour
 	maxListedOAuthRequests = 100
+	// maxSameOAuthRequests bounds the stored requests Authorize compares with a
+	// new one. The repository matches every parameter before this limit, and
+	// a request with the same parameters is stored again only once the one
+	// before it is no longer live, so the newest, the only one that can be
+	// live, is always among them.
+	maxSameOAuthRequests = 16
+	// MaxOAuthResumeCookies bounds the resume cookies Authorize checks.
+	MaxOAuthResumeCookies = 16
 )
 
-// OAuthAuthorizeInput is an authorization request's query parameters.
+// ErrOAuthRequestOpen means a live request with exactly these parameters is
+// already stored, and the browser asking holds no cookie for it. kb shows a request's
+// approval code, and releases its outcome, only to the browser that opened it,
+// so a second browser is refused instead of given the same request or a new
+// one.
+var ErrOAuthRequestOpen = errors.New("oauth request already open in another browser")
+
+// OAuthAuthorizeInput is an authorization request's query parameters, and the
+// resume cookies the browser holds from earlier Authorize answers.
 type OAuthAuthorizeInput struct {
 	ClientID, RedirectURI, ResponseType, CodeChallenge, CodeChallengeMethod, State, Resource, Scope string
+	Resume                                                                                          []string
 }
 
 // OAuthRedirectError is an error the client learns at its redirect URI
@@ -55,17 +72,25 @@ type OAuthRedirectError struct{ Code, Description, RedirectURI string }
 func (e *OAuthRedirectError) Error() string { return "oauth " + e.Code }
 
 // OAuthAuthorization is a stored grant request and the cookie that binds it to
-// the browser that started it. The cookie is returned only here.
+// the browser that started it. The cookie is returned only here, and again
+// when that browser loads the same authorization request while it is pending.
+// When that browser loads it after the owner decided, or after it expired,
+// Redirect holds the outcome, released as a poll would release it; Finished
+// means the outcome was released already.
 type OAuthAuthorization struct {
-	Request domain.OAuthRequest
-	Cookie  string
+	Request  domain.OAuthRequest
+	Cookie   string
+	Redirect string
+	Finished bool
 }
 
 // OAuthPoll is what the approval page learns: still pending, or where to send
-// the browser.
+// the browser. While pending, Request is the request itself, which the
+// browser asking was shown already, so its page can show it again.
 type OAuthPoll struct {
 	Pending  bool
 	Redirect string
+	Request  domain.OAuthRequest
 }
 
 // Issuer is kb's public origin, empty when grants are disabled.
@@ -74,6 +99,13 @@ func (s *OAuthService) Issuer() string { return s.issuer }
 // Authorize validates an authorization request and stores it for the owner to
 // decide. The client and redirect URI are checked first; until both match a
 // registration, errors are domain.ErrUnauthorized and must not be redirected.
+//
+// A request with exactly the parameters of one already stored is not stored
+// again while that one is live. If the browser holds that request's cookie in
+// in.Resume, as after a reload, Authorize answers with that request: the same
+// approval code while it is pending, its outcome once decided or expired, or
+// Finished once the outcome was handed over. Any other browser gets
+// ErrOAuthRequestOpen while the request is live, and a new request after.
 func (s *OAuthService) Authorize(ctx context.Context, in OAuthAuthorizeInput) (OAuthAuthorization, error) {
 	if s.issuer == "" {
 		return OAuthAuthorization{}, domain.ErrUnavailable
@@ -118,6 +150,7 @@ func (s *OAuthService) Authorize(ctx context.Context, in OAuthAuthorizeInput) (O
 		return OAuthAuthorization{}, redirectErr("invalid_scope", "scope holds project:<id> entries and agent capabilities only.")
 	}
 	cookie := rand.Text()
+	var out OAuthAuthorization
 	req := domain.OAuthRequest{
 		ID: "or_" + rand.Text(), ClientID: reg.ID, ClientName: reg.ClientName, RedirectURI: in.RedirectURI,
 		State: in.State, CodeChallenge: in.CodeChallenge, Requested: scope, Resource: resource, Status: domain.OAuthRequestPending,
@@ -127,9 +160,26 @@ func (s *OAuthService) Authorize(ctx context.Context, in OAuthAuthorizeInput) (O
 		if _, err := s.repo.PruneRequests(ctx, tx, now.Add(-oauthRequestKeep), oauthRequestPruneBatch); err != nil {
 			return err
 		}
+		stored, err := s.repo.FindRequestsFor(ctx, tx, req, now, maxSameOAuthRequests)
+		if err != nil {
+			return err
+		}
+		// The repository matched the parameters already; checking again here
+		// keeps a looser match from ever handing over another request.
+		stored = slices.DeleteFunc(stored, func(r domain.OAuthRequest) bool { return !sameOAuthRequest(r, req) })
+		for _, r := range stored {
+			if secret, ok := heldCookie(r, in.Resume); ok {
+				out, err = s.resume(ctx, tx, r, secret, now)
+				return err
+			}
+		}
+		if slices.ContainsFunc(stored, func(r domain.OAuthRequest) bool { return liveOAuthRequest(r, now) }) {
+			return ErrOAuthRequestOpen
+		}
+		out = OAuthAuthorization{Request: req, Cookie: cookie}
 		for range 5 {
-			req.ApprovalCode = newApprovalCode()
-			err := s.repo.AddRequest(ctx, tx, req, domain.MaxPendingOAuthRequests)
+			out.Request.ApprovalCode = newApprovalCode()
+			err := s.repo.AddRequest(ctx, tx, out.Request, domain.MaxPendingOAuthRequests)
 			if !errors.Is(err, domain.ErrConflict) {
 				return err
 			}
@@ -142,7 +192,56 @@ func (s *OAuthService) Authorize(ctx context.Context, in OAuthAuthorizeInput) (O
 	if err != nil {
 		return OAuthAuthorization{}, err
 	}
-	return OAuthAuthorization{Request: req, Cookie: cookie}, nil
+	return out, nil
+}
+
+// sameOAuthRequest reports whether a stored request has exactly the
+// parameters of a new one: client, redirect URI, state, PKCE challenge,
+// resource and scope.
+func sameOAuthRequest(stored, req domain.OAuthRequest) bool {
+	return stored.ClientID == req.ClientID && stored.RedirectURI == req.RedirectURI && stored.State == req.State &&
+		stored.CodeChallenge == req.CodeChallenge && stored.Resource == req.Resource &&
+		slices.Equal(stored.Requested.Projects, req.Requested.Projects) && slices.Equal(stored.Requested.Capabilities, req.Requested.Capabilities)
+}
+
+// liveOAuthRequest reports whether a request's outcome is still to be handed
+// to its browser: pending and unexpired, or decided and not yet released. A
+// request released already, or one that expired while pending, no longer
+// blocks a new request with the same parameters.
+func liveOAuthRequest(req domain.OAuthRequest, now time.Time) bool {
+	return !req.Released && (req.Status != domain.OAuthRequestPending || now.Before(req.ExpiresAt))
+}
+
+// heldCookie returns the resume cookie, among those the browser sent, that
+// matches the request's cookie digest.
+func heldCookie(req domain.OAuthRequest, cookies []string) (string, bool) {
+	for _, c := range cookies[:min(len(cookies), MaxOAuthResumeCookies)] {
+		if c != "" && subtle.ConstantTimeCompare([]byte(oauthDigest(c)), []byte(req.CookieDigest)) == 1 {
+			return c, true
+		}
+	}
+	return "", false
+}
+
+// resume answers the browser that opened req and loads it again: the same
+// request while it is pending, its outcome once decided or expired, or
+// Finished when the outcome was released already.
+func (s *OAuthService) resume(ctx context.Context, tx Tx, req domain.OAuthRequest, cookie string, now time.Time) (OAuthAuthorization, error) {
+	if req.Released {
+		return OAuthAuthorization{Request: req, Finished: true}, nil
+	}
+	if req.Status == domain.OAuthRequestPending && now.Before(req.ExpiresAt) {
+		return OAuthAuthorization{Request: req, Cookie: cookie}, nil
+	}
+	poll, err := s.release(ctx, tx, req, now)
+	if errors.Is(err, domain.ErrConflict) {
+		// The page's own poll released it a moment ago.
+		return OAuthAuthorization{Request: req, Finished: true}, nil
+	}
+	if err != nil {
+		return OAuthAuthorization{}, err
+	}
+	return OAuthAuthorization{Request: req, Redirect: poll.Redirect}, nil
 }
 
 // Poll answers the browser that started a request, identified by its cookie.
@@ -163,31 +262,43 @@ func (s *OAuthService) Poll(ctx context.Context, id, cookie string) (OAuthPoll, 
 		if cookie == "" || subtle.ConstantTimeCompare([]byte(oauthDigest(cookie)), []byte(req.CookieDigest)) != 1 || req.Released {
 			return domain.ErrForbidden
 		}
-		params := url.Values{"state": {req.State}, "iss": {s.issuer}}
-		switch {
-		case req.Status == domain.OAuthRequestApproved:
-			code := rand.Text() + rand.Text()
-			if err := s.repo.ReleaseRequest(ctx, tx, req.ID, oauthDigest(code), now.Add(domain.OAuthCodeTTL)); err != nil {
-				return err
-			}
-			params.Set("code", code)
-		case req.Status == domain.OAuthRequestDenied || !now.Before(req.ExpiresAt):
-			if err := s.repo.ReleaseRequest(ctx, tx, req.ID, "", time.Time{}); err != nil {
-				return err
-			}
-			params.Set("error", "access_denied")
-		default:
-			poll = OAuthPoll{Pending: true}
-			return nil
+		poll, err = s.release(ctx, tx, req, now)
+		if poll.Pending {
+			poll.Request = req
 		}
-		redirect, err := withQuery(req.RedirectURI, params)
-		poll = OAuthPoll{Redirect: redirect}
 		return err
 	})
 	if errors.Is(err, domain.ErrConflict) {
 		return OAuthPoll{}, domain.ErrForbidden
 	}
 	return poll, err
+}
+
+// release hands a decided or expired request's outcome to its browser, once:
+// a fresh authorization code, or error=access_denied. A pending, unexpired
+// request is still pending. A request released already is ErrConflict.
+func (s *OAuthService) release(ctx context.Context, tx Tx, req domain.OAuthRequest, now time.Time) (OAuthPoll, error) {
+	params := url.Values{"state": {req.State}, "iss": {s.issuer}}
+	switch {
+	case req.Status == domain.OAuthRequestApproved:
+		code := rand.Text() + rand.Text()
+		if err := s.repo.ReleaseRequest(ctx, tx, req.ID, oauthDigest(code), now.Add(domain.OAuthCodeTTL)); err != nil {
+			return OAuthPoll{}, err
+		}
+		params.Set("code", code)
+	case req.Status == domain.OAuthRequestDenied || !now.Before(req.ExpiresAt):
+		if err := s.repo.ReleaseRequest(ctx, tx, req.ID, "", time.Time{}); err != nil {
+			return OAuthPoll{}, err
+		}
+		params.Set("error", "access_denied")
+	default:
+		return OAuthPoll{Pending: true}, nil
+	}
+	redirect, err := withQuery(req.RedirectURI, params)
+	if err != nil {
+		return OAuthPoll{}, err
+	}
+	return OAuthPoll{Redirect: redirect}, nil
 }
 
 // ListRequestsHost lists requests waiting for the owner, on the service host.

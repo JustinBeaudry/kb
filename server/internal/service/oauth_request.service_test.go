@@ -4,6 +4,7 @@ import (
 	"context"
 	"crypto/sha256"
 	"encoding/base64"
+	"fmt"
 	"net/url"
 	"strings"
 	"testing"
@@ -66,6 +67,7 @@ func TestOAuthAuthorizeStoresRequestBoundToBrowser(t *testing.T) {
 	poll, err := f.svc.Poll(t.Context(), req.ID, a.Cookie)
 	require.NoError(t, err)
 	assert.True(t, poll.Pending)
+	assert.Equal(t, req, poll.Request, "the page can show again what its browser was shown")
 	for _, cookie := range []string{"", "wrong", strings.ToUpper(a.Cookie) + "x"} {
 		_, err := f.svc.Poll(t.Context(), req.ID, cookie)
 		assert.ErrorIs(t, err, domain.ErrForbidden, "a poll without the request cookie learns nothing")
@@ -142,8 +144,11 @@ func TestOAuthAuthorizeRecordsWhichResourceTheGrantWillReach(t *testing.T) {
 
 func TestOAuthAuthorizeCapsPendingRequests(t *testing.T) {
 	f := newOAuthFlow(t)
-	for range domain.MaxPendingOAuthRequests {
-		f.authorize()
+	for i := range domain.MaxPendingOAuthRequests {
+		in := f.input()
+		in.State = fmt.Sprintf("st-cap-%d", i)
+		_, err := f.svc.Authorize(t.Context(), in)
+		require.NoError(t, err)
 	}
 	_, err := f.svc.Authorize(t.Context(), f.input())
 	var redirect *OAuthRedirectError
@@ -155,7 +160,9 @@ func TestOAuthAuthorizeCapsPendingRequests(t *testing.T) {
 	f2.repo.clashes = 2
 	f2.authorize()
 	f2.repo.clashes = 5
-	_, err = f2.svc.Authorize(t.Context(), f2.input())
+	in := f2.input()
+	in.State = "st-2"
+	_, err = f2.svc.Authorize(t.Context(), in)
 	assert.ErrorIs(t, err, domain.ErrUnavailable, "approval code clashes are retried a few times only")
 }
 
@@ -309,4 +316,183 @@ func TestApprovalCodesAvoidLookAlikes(t *testing.T) {
 		assert.NotContains(t, code, "I")
 		assert.NotContains(t, code, "L")
 	}
+}
+
+// reload loads the same authorization request again from a browser holding
+// the given resume cookies.
+func (f *oauthFlow) reload(cookies ...string) (OAuthAuthorization, error) {
+	in := f.input()
+	in.Resume = cookies
+	return f.svc.Authorize(f.t.Context(), in)
+}
+
+func TestOAuthAuthorizeReloadWithTheCookieShowsTheSameRequest(t *testing.T) {
+	f := newOAuthFlow(t)
+	a := f.authorize()
+	f.now = f.now.Add(3 * time.Minute)
+	b, err := f.reload("unrelated", a.Cookie)
+	require.NoError(t, err)
+	assert.Equal(t, a.Request.ID, b.Request.ID)
+	assert.Equal(t, a.Request.ApprovalCode, b.Request.ApprovalCode, "the reloaded page shows the code the owner may already have approved")
+	assert.Equal(t, a.Cookie, b.Cookie, "the browser keeps the cookie it already holds")
+	assert.Equal(t, a.Request.ExpiresAt, b.Request.ExpiresAt, "a reload does not extend the request")
+	assert.Empty(t, b.Redirect)
+	assert.False(t, b.Finished)
+	assert.Len(t, f.repo.requests, 1, "no second request is stored")
+}
+
+func TestOAuthApprovalReachesTheReloadedPage(t *testing.T) {
+	approve := func(f *oauthFlow, code string) {
+		_, err := f.svc.ApproveHost(f.t.Context(), code, domain.OAuthScope{Projects: []string{"demo"}, Capabilities: []string{"retrieval:read"}}, 0)
+		require.NoError(f.t, err)
+	}
+	t.Run("the reloaded page's poll", func(t *testing.T) {
+		f := newOAuthFlow(t)
+		a := f.authorize()
+		b, err := f.reload(a.Cookie)
+		require.NoError(t, err)
+		approve(f, a.Request.ApprovalCode)
+		poll, err := f.svc.Poll(t.Context(), b.Request.ID, b.Cookie)
+		require.NoError(t, err)
+		require.False(t, poll.Pending)
+		u, err := url.Parse(poll.Redirect)
+		require.NoError(t, err)
+		assert.Equal(t, "st-1", u.Query().Get("state"))
+		assert.Len(t, u.Query().Get("code"), 52)
+	})
+	t.Run("a reload after approval", func(t *testing.T) {
+		f := newOAuthFlow(t)
+		a := f.authorize()
+		approve(f, a.Request.ApprovalCode)
+		b, err := f.reload(a.Cookie)
+		require.NoError(t, err)
+		u, err := url.Parse(b.Redirect)
+		require.NoError(t, err)
+		assert.Equal(t, "client.example", u.Host)
+		assert.Equal(t, "st-1", u.Query().Get("state"))
+		code := u.Query().Get("code")
+		require.Len(t, code, 52)
+		assert.Equal(t, oauthDigest(code), f.repo.requests[a.Request.ID].CodeDigest)
+		assert.Empty(t, b.Cookie)
+
+		_, err = f.svc.Poll(t.Context(), a.Request.ID, a.Cookie)
+		assert.ErrorIs(t, err, domain.ErrForbidden, "the outcome is released once, to the reload or the poll")
+		c, err := f.reload(a.Cookie)
+		require.NoError(t, err)
+		assert.True(t, c.Finished, "a later reload learns the sign-in finished")
+		assert.Empty(t, c.Redirect)
+		assert.Len(t, f.repo.requests, 1)
+	})
+	t.Run("a reload after denial or expiry", func(t *testing.T) {
+		for name, decide := range map[string]func(f *oauthFlow, a OAuthAuthorization){
+			"denied": func(f *oauthFlow, a OAuthAuthorization) {
+				_, err := f.svc.DenyHost(f.t.Context(), a.Request.ApprovalCode)
+				require.NoError(f.t, err)
+			},
+			"expired": func(f *oauthFlow, _ OAuthAuthorization) { f.now = f.now.Add(domain.OAuthRequestTTL) },
+		} {
+			f := newOAuthFlow(t)
+			a := f.authorize()
+			decide(f, a)
+			b, err := f.reload(a.Cookie)
+			require.NoError(t, err, name)
+			u, err := url.Parse(b.Redirect)
+			require.NoError(t, err, name)
+			assert.Equal(t, "access_denied", u.Query().Get("error"), name)
+			assert.Empty(t, u.Query().Get("code"), name)
+			assert.Len(t, f.repo.requests, 1, name)
+		}
+	})
+}
+
+func TestOAuthAuthorizeRefusesALiveRequestToAnotherBrowser(t *testing.T) {
+	f := newOAuthFlow(t)
+	a := f.authorize()
+	for name, cookies := range map[string][]string{"no cookie": nil, "wrong cookie": {"wrong", strings.ToUpper(a.Cookie) + "x"}} {
+		_, err := f.reload(cookies...)
+		assert.ErrorIs(t, err, ErrOAuthRequestOpen, name)
+	}
+	other := f.input()
+	other.State = "st-other"
+	o, err := f.svc.Authorize(t.Context(), other)
+	require.NoError(t, err)
+	_, err = f.reload(o.Cookie)
+	assert.ErrorIs(t, err, ErrOAuthRequestOpen, "another request's cookie does not open this one")
+
+	_, err = f.svc.ApproveHost(t.Context(), a.Request.ApprovalCode, domain.OAuthScope{Projects: []string{"demo"}, Capabilities: []string{"retrieval:read"}}, 0)
+	require.NoError(t, err)
+	f.now = f.now.Add(domain.OAuthRequestTTL)
+	_, err = f.reload()
+	assert.ErrorIs(t, err, ErrOAuthRequestOpen, "an approved request not yet handed over stays with its browser, even past expiry")
+	assert.Len(t, f.repo.requests, 2)
+
+	poll, err := f.svc.Poll(t.Context(), a.Request.ID, a.Cookie)
+	require.NoError(t, err)
+	assert.Contains(t, poll.Redirect, "code=", "the browser that opened it still gets the outcome")
+
+	b, err := f.reload()
+	require.NoError(t, err, "once handed over, the same address starts a new request")
+	assert.NotEqual(t, a.Request.ID, b.Request.ID)
+	assert.NotEqual(t, a.Request.ApprovalCode, b.Request.ApprovalCode)
+	assert.NotEqual(t, a.Cookie, b.Cookie)
+	assert.Equal(t, domain.OAuthRequestPending, f.repo.requests[b.Request.ID].Status)
+}
+
+func TestOAuthAuthorizeExpiredPendingRequestNoLongerBlocks(t *testing.T) {
+	f := newOAuthFlow(t)
+	a := f.authorize()
+	f.now = f.now.Add(domain.OAuthRequestTTL)
+	b, err := f.reload()
+	require.NoError(t, err)
+	assert.NotEqual(t, a.Request.ID, b.Request.ID)
+	c, err := f.reload(a.Cookie)
+	require.NoError(t, err)
+	assert.Equal(t, a.Request.ID, c.Request.ID, "the first browser still learns its own request's outcome")
+	assert.Contains(t, c.Redirect, "error=access_denied")
+}
+
+func TestOAuthAuthorizeDistinctParametersMakeDistinctRequests(t *testing.T) {
+	f := newOAuthFlow(t)
+	f.repo.regs[0].RedirectURIs = append(f.repo.regs[0].RedirectURIs, "http://127.0.0.1:9/cb")
+	a := f.authorize()
+	for name, mutate := range map[string]func(*OAuthAuthorizeInput){
+		"state":     func(in *OAuthAuthorizeInput) { in.State = "st-2" },
+		"challenge": func(in *OAuthAuthorizeInput) { in.CodeChallenge = challenge("other-verifier") },
+		"scope":     func(in *OAuthAuthorizeInput) { in.Scope = "project:demo retrieval:read" },
+		"resource":  func(in *OAuthAuthorizeInput) { in.Resource = testIssuer + "/v1" },
+		"redirect":  func(in *OAuthAuthorizeInput) { in.RedirectURI = "http://127.0.0.1:9/cb" },
+	} {
+		in := f.input()
+		mutate(&in)
+		in.Resume = []string{a.Cookie}
+		b, err := f.svc.Authorize(t.Context(), in)
+		require.NoError(t, err, name)
+		assert.NotEqual(t, a.Request.ID, b.Request.ID, name)
+		assert.NotEqual(t, a.Request.ApprovalCode, b.Request.ApprovalCode, name)
+		assert.NotEqual(t, a.Cookie, b.Cookie, name)
+	}
+	assert.Len(t, f.repo.requests, 6)
+}
+
+func TestOAuthAuthorizeFindsTheRequestAmongManyWithTheSameState(t *testing.T) {
+	f := newOAuthFlow(t)
+	// Requests that share the state and challenge but ask for other scopes,
+	// stored before the one the browser opens, never hide it.
+	for i := range 2 * maxSameOAuthRequests {
+		in := f.input()
+		in.Scope = fmt.Sprintf("project:other-%02d retrieval:read", i)
+		_, err := f.svc.Authorize(t.Context(), in)
+		require.NoError(t, err, i)
+		f.now = f.now.Add(time.Second)
+	}
+	a := f.authorize()
+	f.now = f.now.Add(time.Second)
+	_, err := f.reload()
+	assert.ErrorIs(t, err, ErrOAuthRequestOpen, "another browser is still refused")
+	_, err = f.reload("wrong")
+	assert.ErrorIs(t, err, ErrOAuthRequestOpen)
+	b, err := f.reload(a.Cookie)
+	require.NoError(t, err)
+	assert.Equal(t, a.Request.ID, b.Request.ID, "the browser that opened it gets it back")
+	assert.Len(t, f.repo.requests, 2*maxSameOAuthRequests+1)
 }

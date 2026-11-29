@@ -181,6 +181,39 @@ func (r *OAuthRepository) FindRequest(ctx context.Context, tx domain.Tx, id stri
 	return decodeOAuthRequest(rows[0])
 }
 
+// FindRequestsFor returns up to limit stored requests, of any status, with
+// exactly the parameters of req: client, redirect URI, state, PKCE challenge,
+// resource and requested projects and capabilities, newest first. Every
+// parameter is matched before the limit, so requests that differ only in
+// scope or resource never push a matching one out of the answer. It takes the
+// requests lock first, as AddRequest does, so two identical authorization
+// requests arriving together are checked and stored one at a time.
+func (r *OAuthRepository) FindRequestsFor(ctx context.Context, tx domain.Tx, req domain.OAuthRequest, at time.Time, limit int) ([]domain.OAuthRequest, error) {
+	if limit < 1 {
+		return nil, domain.ErrInvalidInput
+	}
+	rows, err := r.query(ctx, tx, `MERGE (l:OAuthLimit {id:'requests'}) SET l.at = $at
+WITH count(l) AS locked
+MATCH (r:OAuthRequest {clientID:$client, redirectURI:$redirect, state:$state, codeChallenge:$challenge})
+WHERE coalesce(r.resource, 'mcp') = $resource AND r.requestedProjects = $projects AND r.requestedCapabilities = $capabilities
+RETURN `+oauthRequestFields+` ORDER BY r.createdAt DESC, r.id DESC LIMIT $limit`, map[string]any{
+		"at": at.UTC().UnixNano(), "client": req.ClientID, "redirect": req.RedirectURI, "state": req.State, "challenge": req.CodeChallenge,
+		"resource": req.Resource, "projects": nonNil(req.Requested.Projects), "capabilities": nonNil(req.Requested.Capabilities), "limit": int64(limit),
+	})
+	if err != nil {
+		return nil, err
+	}
+	out := make([]domain.OAuthRequest, 0, len(rows))
+	for _, row := range rows {
+		req, err := decodeOAuthRequest(row)
+		if err != nil {
+			return nil, err
+		}
+		out = append(out, req)
+	}
+	return out, nil
+}
+
 // FindPendingRequest returns the pending, unexpired request holding an
 // approval code, or ErrForbidden.
 func (r *OAuthRepository) FindPendingRequest(ctx context.Context, tx domain.Tx, code string, now time.Time) (domain.OAuthRequest, error) {
