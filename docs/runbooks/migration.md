@@ -5,10 +5,48 @@ as candidates, and exports authorized remote memory as a portable,
 vault-compatible bundle. It never rewrites vault originals and never uploads
 anything that was not explicitly selected and approved.
 
+## Import an existing vault
+
+The quickest way to bring a local kb vault (by default `~/kb`) into remote
+memory signs two profiles in with `kb remote login`, so no bearer leaves the
+host. Each login prints an address; open it, and approve the code on the kb
+host with the command the page shows.
+
+```sh
+kb remote login --profile import --endpoint https://kb.example \
+  --scope "project:PROJECT policy:read candidate:write evidence:read"
+kb remote login --profile import-evidence --endpoint https://kb.example \
+  --scope "project:PROJECT policy:read artifacts:write"
+
+kb transfer preview --vault ~/kb --project PROJECT --task import \
+  --select all --manifest import.json \
+  --profile import --endpoint https://kb.example
+kb transfer apply --manifest import.json --approve DIGEST \
+  --profile import --evidence-profile import-evidence --endpoint https://kb.example
+```
+
+`--select all` names every safe file of the vault except the pages kb writes
+itself (`KB.md`, `index.md` and `log.md` at its root) and the copies in a
+folder `vault-sync` owns; raw and session files still need `--include-raw`
+and `--include-sessions`. Review the preview's `items` and `omissions`, then
+apply with the `approval_digest` it printed. A selection holds at most 1000
+files; import a larger vault in parts with explicit `--select` lists.
+
+The second profile is a collector grant: it may only stage evidence, holds
+`artifacts:write` with at most `policy:read` and `status:read`, works only
+under `/v1`, and is granted only when the request itself asked for
+`artifacts:write`. Imported files arrive as candidates. With
+`kb-admin policy-share` (`{"ProjectID":"PROJECT","Share":true}` on stdin) every
+app authorized for the project finds them at once, labeled unverified. Evidence
+uploads need a project policy, so on a project that has none, run
+`policy-share` before the import: it creates the default policy, with a
+256 MiB evidence budget, and turns sharing on.
+
 ## Credentials
 
-Import needs two separately enrolled clients on the same project, registered
-with `kb remote credential-set` for the same origin:
+Import needs two clients on the same project, each signed in with
+`kb remote login` as above or enrolled and registered with
+`kb remote credential-set` for the same origin:
 
 | Profile flag | Role | Capabilities |
 | --- | --- | --- |

@@ -9,7 +9,6 @@ import (
 	"log/slog"
 	"net/http"
 	"net/url"
-	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -172,7 +171,7 @@ func approveArguments(requested domain.OAuthScope) (string, bool) {
 		needsProject = true
 	}
 	capabilities := "retrieval:read"
-	if caps := requested.Capabilities; len(caps) > 0 && allFunc(caps, func(c string) bool { return slices.Contains(domain.OAuthGrantCapabilities, c) }) {
+	if caps := requested.Capabilities; len(caps) > 0 && allFunc(caps, domain.OAuthCapability) {
 		capabilities = strings.Join(caps, ",")
 	}
 	b.WriteString(" --capabilities " + capabilities + " --ttl 720h")

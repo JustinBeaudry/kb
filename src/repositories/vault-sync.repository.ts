@@ -4,9 +4,9 @@ import { hostname } from "node:os";
 import { join } from "node:path";
 import type { Result } from "../capture/types";
 import { isWithin } from "../lib/path-safety";
-import { validVaultID, type VaultError } from "./vault.repository";
+import { VAULT_SYNC_STATE_FILE, validVaultID, type VaultError } from "./vault.repository";
 
-export const SYNC_STATE_FILE = ".kb-vault-sync.json";
+export const SYNC_STATE_FILE = VAULT_SYNC_STATE_FILE;
 /** Held while a sync runs, so a scheduled run and a manual one never interleave. */
 export const SYNC_LOCK_FILE = ".kb-vault-sync.lock";
 /** A running sync renews its lock this often, however long its export takes. */

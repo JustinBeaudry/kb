@@ -39,6 +39,7 @@ func TestProtectedResourceMetadataIsServedBeforeTheGuard(t *testing.T) {
 	assert.Equal(t, []any{"header"}, doc["bearer_methods_supported"])
 	// kb is its own authorization server.
 	assert.Equal(t, []any{"https://kb.example.com"}, doc["authorization_servers"])
+	assert.NotContains(t, doc["scopes_supported"], "artifacts:write", "/mcp grants agent capabilities only")
 	assert.Zero(t, reached.Load(), "metadata never reaches admission or authentication")
 
 	// The root address would describe the origin, not /mcp, so it is not
@@ -131,5 +132,6 @@ func TestAuthorizationServerMetadataNamesOnlyWhatKbIssues(t *testing.T) {
 	assert.Equal(t, []any{"none"}, doc["token_endpoint_auth_methods_supported"])
 	assert.Equal(t, true, doc["authorization_response_iss_parameter_supported"])
 	assert.NotContains(t, doc["scopes_supported"], "owner:adjudicate")
+	assert.Contains(t, doc["scopes_supported"], "artifacts:write", "the /v1 collector grant is advertised by the authorization server")
 	assert.Zero(t, reached.Load(), "metadata never reaches admission or authentication")
 }

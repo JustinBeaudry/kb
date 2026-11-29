@@ -119,6 +119,52 @@ describe("selected import", () => {
     expect(JSON.stringify(manifest)).not.toContain("PRIVATE CONTENT");
   });
 
+  test("select all takes every safe curated file but generated pages and synced copies", async () => {
+    const vault = new FakeVault("/synthetic/vault", new Map([
+      ["wiki/alpha.md", "# Alpha\nThe synthetic build uses bun.\n"],
+      ["KB.md", "# kb\n"],
+      ["index.md", "# Index\n"],
+      ["log.md", "# Log\n"],
+      ["context.md", "# Context\nCurrent focus.\n"],
+      ["raw/secret-transcript.md", "RAW PRIVATE CONTENT"],
+      ["sessions/2026-01-01.md", "SESSION PRIVATE CONTENT"],
+    ]), ["wiki/escape.md"]);
+    const inventory = vault.inventory.bind(vault);
+    vault.inventory = async () => {
+      const result = await inventory();
+      if (result.ok) result.value.push({ id: "synced/claims/x.md", kind: "curated", bytes: 3, synced: true });
+      return result;
+    };
+    const { svc } = service(vault);
+
+    const result = await svc.preview({ vaultPath: "/synthetic/vault", scope, fileIds: "all" });
+
+    expect(result.ok).toBe(true);
+    if (!result.ok) return;
+    expect(result.value.items.map((i) => i.file_id)).toEqual(["context.md", "wiki/alpha.md"]);
+    expect(result.value.omissions).toEqual([]);
+    expect(vault.reads.sort()).toEqual(["context.md", "wiki/alpha.md"]);
+  });
+
+  test("select all reads raw and session files only when included", async () => {
+    const vault = vaultFixture();
+    const { svc } = service(vault);
+
+    const result = await svc.preview({ vaultPath: "/synthetic/vault", scope, fileIds: "all", includeRaw: true });
+
+    expect(result.ok).toBe(true);
+    if (!result.ok) return;
+    expect(result.value.items.map((i) => i.file_id)).toContain("raw/secret-transcript.md");
+    expect(vault.reads.some((id) => id.startsWith("sessions/"))).toBe(false);
+  });
+
+  test("select all with nothing eligible is invalid input", async () => {
+    const { svc } = service(new FakeVault("/synthetic/vault", new Map([["KB.md", "# kb\n"]])));
+    const result = await svc.preview({ vaultPath: "/synthetic/vault", scope, fileIds: "all" });
+    expect(result.ok).toBe(false);
+    if (!result.ok) expect(result.error.code).toBe("invalid_input");
+  });
+
   test("explicit raw inclusion reads only the selected raw file", async () => {
     const vault = vaultFixture();
     const { svc } = service(vault);
@@ -349,6 +395,39 @@ describe("file vault repository", () => {
     expect(byId["wiki/escape.md"]?.unsafe).toBe(true);
     expect(byId["linked"]?.unsafe).toBe(true);
     expect(Object.keys(byId).some((id) => id.startsWith(".kb/") || id.startsWith("linked/"))).toBe(false);
+  });
+
+  test("inventory marks every file under a folder vault-sync owns", async () => {
+    const root = temp();
+    mkdirSync(join(root, "wiki"));
+    mkdirSync(join(root, "kb-sync", "claims"), { recursive: true });
+    writeFileSync(join(root, "wiki", "note.md"), "# Note\n");
+    writeFileSync(join(root, "kb-sync", ".kb-vault-sync.json"), "{}");
+    writeFileSync(join(root, "kb-sync", "index.md"), "# Index\n");
+    writeFileSync(join(root, "kb-sync", "claims", "c.md"), "claim\n");
+    const repo = FileVaultRepository.open(root);
+    if (!repo.ok) throw Error("open failed");
+
+    const inventory = await repo.value.inventory();
+
+    if (!inventory.ok) throw Error("inventory failed");
+    const byId = Object.fromEntries(inventory.value.map((e) => [e.id, e]));
+    expect(byId["wiki/note.md"]?.synced).toBeUndefined();
+    expect(byId["kb-sync/index.md"]?.synced).toBe(true);
+    expect(byId["kb-sync/claims/c.md"]?.synced).toBe(true);
+  });
+
+  test("a link named like vault-sync's state file marks nothing", async () => {
+    const root = temp(), outside = temp();
+    mkdirSync(join(root, "notes"));
+    writeFileSync(join(outside, "state.json"), "{}");
+    writeFileSync(join(root, "notes", "n.md"), "# N\n");
+    symlinkSync(join(outside, "state.json"), join(root, "notes", ".kb-vault-sync.json"));
+    const repo = FileVaultRepository.open(root);
+    if (!repo.ok) throw Error("open failed");
+    const inventory = await repo.value.inventory();
+    if (!inventory.ok) throw Error("inventory failed");
+    expect(inventory.value.find((e) => e.id === "notes/n.md")?.synced).toBeUndefined();
   });
 
   test("symlink escape is denied", async () => {

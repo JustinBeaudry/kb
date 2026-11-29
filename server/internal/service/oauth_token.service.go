@@ -162,7 +162,17 @@ func (s *OAuthService) exchange(ctx context.Context, in OAuthTokenInput) (OAuthT
 		}
 		accessExpires := accessExpiry(now, grantExpires)
 		clientID := domain.OAuthClientPrefix + grantID
-		p := domain.Principal{ClientID: clientID, OwnerID: owner.OwnerID, Role: domain.RoleAgent, ProjectIDs: slices.Clone(req.Granted.Projects), Capabilities: slices.Clone(req.Granted.Capabilities), Resource: req.Resource}
+		// The grant's capabilities name its role: a collector grant can
+		// stage evidence and nothing an agent does.
+		role := domain.RoleAgent
+		if req.Granted.Collector() {
+			if req.Resource != domain.OAuthResourceAPI {
+				refused = errInvalidGrant
+				return nil
+			}
+			role = domain.RoleCollector
+		}
+		p := domain.Principal{ClientID: clientID, OwnerID: owner.OwnerID, Role: role, ProjectIDs: slices.Clone(req.Granted.Projects), Capabilities: slices.Clone(req.Granted.Capabilities), Resource: req.Resource}
 		// The grant goes first: if its registration is gone, the code is
 		// spent and nothing else is created.
 		switch err := s.grants.AddGrant(ctx, tx, domain.OAuthGrant{ID: grantID, ClientID: clientID, RegistrationID: req.ClientID, RedirectURI: req.RedirectURI, RefreshDigest: TokenDigest(refresh), Resource: req.Resource, CreatedAt: now, ExpiresAt: grantExpires}); {

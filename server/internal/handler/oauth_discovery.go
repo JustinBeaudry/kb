@@ -61,7 +61,15 @@ func WithOAuthDiscovery(next http.Handler, origin string) http.Handler {
 		return next
 	}
 	metadataURL := origin + MCPResourceMetadataPath
+	// /mcp grants only agent capabilities; the authorization server also
+	// issues collector grants for the /v1 API.
 	scopes := slices.Clone(domain.OAuthGrantCapabilities)
+	serverScopes := slices.Clone(scopes)
+	for _, c := range domain.OAuthCollectorCapabilities {
+		if !slices.Contains(serverScopes, c) {
+			serverScopes = append(serverScopes, c)
+		}
+	}
 	body, err := json.Marshal(protectedResourceMetadata{
 		Resource:               origin + RemoteMCPPath,
 		AuthorizationServers:   []string{origin},
@@ -79,7 +87,7 @@ func WithOAuthDiscovery(next http.Handler, origin string) http.Handler {
 		TokenEndpoint:                              origin + OAuthTokenPath,
 		RegistrationEndpoint:                       origin + OAuthRegisterPath,
 		RevocationEndpoint:                         origin + OAuthRevokePath,
-		ScopesSupported:                            scopes,
+		ScopesSupported:                            serverScopes,
 		ResponseTypesSupported:                     []string{"code"},
 		ResponseModesSupported:                     []string{"query"},
 		GrantTypesSupported:                        []string{"authorization_code", "refresh_token"},
