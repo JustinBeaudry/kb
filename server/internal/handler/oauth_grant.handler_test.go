@@ -46,6 +46,7 @@ func newGrantsFake() *grantsFake {
 		auth: service.OAuthAuthorization{Cookie: "browser-cookie", Request: domain.OAuthRequest{
 			ID: "or_ABC", ApprovalCode: "ABCDEFGH", ClientName: "<script>alert(1)</script>", RedirectURI: "https://app.example/cb",
 			Requested: domain.OAuthScope{Projects: []string{"demo"}, Capabilities: []string{"retrieval:read"}},
+			ExpiresAt: time.Now().Add(domain.OAuthRequestTTL),
 		}},
 	}
 }
@@ -69,16 +70,22 @@ func TestOAuthAuthorizeShowsALockedDownApprovalPage(t *testing.T) {
 	assert.Empty(t, h.Get("Access-Control-Allow-Origin"), "the page is never readable cross-origin")
 
 	cookies := w.Result().Cookies()
-	require.Len(t, cookies, 1)
+	require.Len(t, cookies, 2)
 	c := cookies[0]
 	assert.Equal(t, OAuthRequestCookie, c.Name)
 	assert.Equal(t, "browser-cookie", c.Value)
 	assert.Equal(t, OAuthRequestsPath+"or_ABC", c.Path, "the cookie is sent only to this request's poll")
-	assert.True(t, c.Secure)
-	assert.True(t, c.HttpOnly)
-	assert.Equal(t, http.SameSiteStrictMode, c.SameSite)
-	assert.Greater(t, c.MaxAge, int(domain.OAuthRequestTTL.Seconds()), "the cookie outlives the request, so the poll after expiry still reaches kb")
-	assert.LessOrEqual(t, c.MaxAge, int((domain.OAuthRequestTTL + 5*time.Minute).Seconds()))
+	resume := cookies[1]
+	assert.Equal(t, OAuthResumeCookiePrefix+"or_ABC", resume.Name)
+	assert.Equal(t, "browser-cookie", resume.Value)
+	assert.Equal(t, OAuthAuthorizePath, resume.Path, "the resume cookie is sent only to the authorize address")
+	for _, c := range cookies {
+		assert.True(t, c.Secure, c.Name)
+		assert.True(t, c.HttpOnly, c.Name)
+		assert.Equal(t, http.SameSiteStrictMode, c.SameSite, c.Name)
+		assert.Greater(t, c.MaxAge, int(domain.OAuthRequestTTL.Seconds()), "the cookie outlives the request, so the poll after expiry still reaches kb")
+		assert.LessOrEqual(t, c.MaxAge, int((domain.OAuthRequestTTL + 5*time.Minute).Seconds()))
+	}
 
 	body := w.Body.String()
 	assert.Contains(t, body, "app.example", "the page names where the browser will be sent")
@@ -87,6 +94,9 @@ func TestOAuthAuthorizeShowsALockedDownApprovalPage(t *testing.T) {
 	assert.NotContains(t, body, "<script>alert", "the client's name is escaped")
 	assert.NotContains(t, body, "<script>\n", "no inline script")
 	assert.Contains(t, body, `data-request="or_ABC"`)
+	assert.Contains(t, body, `<meta http-equiv="refresh" content="5;url=/oauth/requests/or_ABC/continue">`, "the page returns to the app without script")
+	assert.Contains(t, body, `<a href="/oauth/requests/or_ABC/continue">I've approved it, continue</a>`)
+	assert.NotContains(t, body, `url=/oauth/authorize`, "the page never reloads the authorize address, which would start a new request")
 }
 
 func TestOAuthApprovalPageNamesTheSiteThatPublishedAMetadataClient(t *testing.T) {
@@ -233,4 +243,138 @@ func TestOAuthGrantEndpointsStayClosedWithoutAnIssuer(t *testing.T) {
 		assert.Equal(t, http.StatusNotFound, w.Code, path)
 	}
 	assert.Empty(t, f.got.ClientID)
+}
+
+func TestOAuthAuthorizeReloadSendsTheResumeCookiesAndKeepsTheExpiry(t *testing.T) {
+	f := newGrantsFake()
+	f.auth.Request.ExpiresAt = time.Now().Add(3 * time.Minute)
+	r := httptest.NewRequest(http.MethodGet, OAuthAuthorizePath+authorizeQuery, nil)
+	r.AddCookie(&http.Cookie{Name: OAuthResumeCookiePrefix + "or_ABC", Value: "browser-cookie"})
+	r.AddCookie(&http.Cookie{Name: OAuthRequestCookie, Value: "poll-only"})
+	r.AddCookie(&http.Cookie{Name: "other", Value: "x"})
+	for i := range 20 {
+		r.AddCookie(&http.Cookie{Name: OAuthResumeCookiePrefix + "or_" + strings.Repeat("Z", i+1), Value: "old"})
+	}
+	w := httptest.NewRecorder()
+	NewOAuthHandler(f, nil).ServeHTTP(w, r)
+	require.Equal(t, http.StatusOK, w.Code)
+	require.Len(t, f.got.Resume, service.MaxOAuthResumeCookies, "only resume cookies, and only a few, reach the service")
+	assert.Equal(t, "browser-cookie", f.got.Resume[0])
+	assert.NotContains(t, f.got.Resume, "poll-only")
+	assert.NotContains(t, f.got.Resume, "x")
+	assert.Contains(t, w.Body.String(), "ABCD-EFGH")
+	cookies := w.Result().Cookies()
+	require.Len(t, cookies, 2)
+	for _, c := range cookies {
+		assert.LessOrEqual(t, c.MaxAge, int((3*time.Minute + oauthRequestCookieGrace).Seconds()), "a reload never extends the cookies past the request")
+		assert.Greater(t, c.MaxAge, int((3 * time.Minute).Seconds()))
+	}
+}
+
+func TestOAuthAuthorizeReloadAfterTheDecisionGoesToTheOutcome(t *testing.T) {
+	f := newGrantsFake()
+	f.auth = service.OAuthAuthorization{Request: f.auth.Request, Redirect: "https://app.example/cb?code=x&state=s1"}
+	w := httptest.NewRecorder()
+	NewOAuthHandler(f, nil).ServeHTTP(w, httptest.NewRequest(http.MethodGet, OAuthAuthorizePath+authorizeQuery, nil))
+	require.Equal(t, http.StatusFound, w.Code)
+	assert.Equal(t, "https://app.example/cb?code=x&state=s1", w.Header().Get("Location"))
+	assert.Equal(t, "no-store", w.Header().Get("Cache-Control"))
+	assert.Equal(t, "no-referrer", w.Header().Get("Referrer-Policy"))
+	assert.Empty(t, w.Result().Cookies())
+
+	f.auth = service.OAuthAuthorization{Request: f.auth.Request, Finished: true}
+	w = httptest.NewRecorder()
+	NewOAuthHandler(f, nil).ServeHTTP(w, httptest.NewRequest(http.MethodGet, OAuthAuthorizePath+authorizeQuery, nil))
+	require.Equal(t, http.StatusOK, w.Code)
+	assert.Contains(t, w.Body.String(), "has finished")
+	assert.NotContains(t, w.Body.String(), "ABCD-EFGH")
+	assert.NotContains(t, w.Body.String(), "approve.js", "nothing polls a finished request")
+	assert.Empty(t, w.Header().Get("Location"))
+	assert.Empty(t, w.Result().Cookies())
+}
+
+func TestOAuthAuthorizeRefusesASecondBrowser(t *testing.T) {
+	f := newGrantsFake()
+	f.authErr = service.ErrOAuthRequestOpen
+	w := httptest.NewRecorder()
+	NewOAuthHandler(f, nil).ServeHTTP(w, httptest.NewRequest(http.MethodGet, OAuthAuthorizePath+authorizeQuery, nil))
+	assert.Equal(t, http.StatusConflict, w.Code)
+	assert.Empty(t, w.Header().Get("Location"), "the app's own browser is still waiting, so nothing is sent back to it")
+	assert.Empty(t, w.Result().Cookies())
+	body := w.Body.String()
+	assert.Contains(t, body, "already open in another browser")
+	assert.NotContains(t, body, "ABCD-EFGH")
+	assert.NotContains(t, body, "data-request")
+	assert.Equal(t, "DENY", w.Header().Get("X-Frame-Options"))
+}
+
+func TestOAuthContinueWorksWithoutScript(t *testing.T) {
+	cont := func(f *grantsFake, method, path string, cookie *http.Cookie) *httptest.ResponseRecorder {
+		r := httptest.NewRequest(method, path, nil)
+		if cookie != nil {
+			r.AddCookie(cookie)
+		}
+		w := httptest.NewRecorder()
+		NewOAuthHandler(f, nil).ServeHTTP(w, r)
+		return w
+	}
+	path := OAuthRequestsPath + "or_ABC" + OAuthContinueSuffix
+	cookie := &http.Cookie{Name: OAuthRequestCookie, Value: "browser-cookie"}
+	// The poll cookie's path, the request's poll path, covers its continue path.
+	assert.True(t, strings.HasPrefix(path, OAuthRequestsPath+"or_ABC/"))
+
+	f := newGrantsFake()
+	f.poll = service.OAuthPoll{Pending: true, Code: "ABCDEFGH"}
+	w := cont(f, http.MethodGet, path, cookie)
+	require.Equal(t, http.StatusOK, w.Code)
+	assert.Equal(t, "or_ABC", f.pollID)
+	assert.Equal(t, "browser-cookie", f.pollValue)
+	body := w.Body.String()
+	assert.Contains(t, body, "Waiting for your decision")
+	assert.Contains(t, body, `<meta http-equiv="refresh" content="3">`)
+	assert.Contains(t, body, "ABCD-EFGH", "the owner can still read the code")
+	assert.NotContains(t, body, "<script")
+	assert.Equal(t, oauthPageCSP, w.Header().Get("Content-Security-Policy"))
+	assert.Equal(t, "DENY", w.Header().Get("X-Frame-Options"))
+	assert.Equal(t, "no-referrer", w.Header().Get("Referrer-Policy"))
+	assert.Equal(t, "no-store", w.Header().Get("Cache-Control"))
+	assert.True(t, strings.HasPrefix(w.Header().Get("Content-Type"), "text/html"))
+
+	f.poll = service.OAuthPoll{Redirect: "http://127.0.0.1:9/callback?code=x&iss=https%3A%2F%2Fkb.example&state=s1"}
+	w = cont(f, http.MethodGet, path, cookie)
+	require.Equal(t, http.StatusSeeOther, w.Code)
+	target, err := url.Parse(w.Header().Get("Location"))
+	require.NoError(t, err)
+	assert.Equal(t, "127.0.0.1:9", target.Host)
+	assert.Equal(t, "x", target.Query().Get("code"))
+	assert.Equal(t, "s1", target.Query().Get("state"))
+	assert.Equal(t, "no-store", w.Header().Get("Cache-Control"))
+
+	f.pollErr = domain.ErrForbidden
+	w = cont(f, http.MethodGet, path, &http.Cookie{Name: OAuthRequestCookie, Value: "wrong"})
+	assert.Equal(t, http.StatusNotFound, w.Code, "a wrong cookie or a released request learns nothing")
+	assert.Contains(t, w.Body.String(), "start again from your app")
+	assert.Empty(t, w.Header().Get("Location"))
+
+	f = newGrantsFake()
+	w = cont(f, http.MethodGet, path, nil)
+	assert.Equal(t, http.StatusNotFound, w.Code)
+	assert.Contains(t, w.Body.String(), "no longer active")
+	assert.Empty(t, f.pollID, "no cookie costs no graph work")
+	for _, bad := range []string{OAuthRequestsPath + OAuthContinueSuffix, OAuthRequestsPath + "a/b" + OAuthContinueSuffix, OAuthRequestsPath + strings.Repeat("a", 65) + OAuthContinueSuffix} {
+		w = cont(f, http.MethodGet, bad, cookie)
+		assert.Equal(t, http.StatusNotFound, w.Code, bad)
+		assert.Empty(t, f.pollID, bad)
+	}
+
+	f.pollErr = domain.ErrUnavailable
+	w = cont(f, http.MethodGet, path, cookie)
+	assert.Equal(t, http.StatusServiceUnavailable, w.Code)
+	assert.Contains(t, w.Body.String(), `<meta http-equiv="refresh" content="3">`, "a passing outage is retried by the page itself")
+
+	for _, method := range []string{http.MethodPost, http.MethodPut, http.MethodDelete} {
+		w = cont(newGrantsFake(), method, path, cookie)
+		assert.Equal(t, http.StatusMethodNotAllowed, w.Code, method)
+		assert.Equal(t, "GET", w.Header().Get("Allow"), method)
+	}
 }

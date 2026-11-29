@@ -61,7 +61,9 @@ func TestOAuthAuthorizeAcceptsAClientIDMetadataDocument(t *testing.T) {
 	assert.Equal(t, f.now.Add(domain.OAuthRegistrationTTL), stored.ExpiresAt)
 
 	f.now = f.now.Add(2 * time.Minute)
-	_, err = f.svc.Authorize(t.Context(), metadataInput(f))
+	again := metadataInput(f)
+	again.State = "st-2"
+	_, err = f.svc.Authorize(t.Context(), again)
 	require.NoError(t, err)
 	assert.Equal(t, 1, fetcher.calls, "a document is reused for its default lifetime")
 

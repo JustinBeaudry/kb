@@ -76,6 +76,16 @@ func (f *oauthRepoFake) FindRequest(_ context.Context, _ Tx, id string) (domain.
 	return r, nil
 }
 
+func (f *oauthRepoFake) FindRequestsFor(_ context.Context, _ Tx, clientID, state, challenge string, _ time.Time, limit int) ([]domain.OAuthRequest, error) {
+	var out []domain.OAuthRequest
+	for _, r := range f.requests {
+		if r.ClientID == clientID && r.State == state && r.CodeChallenge == challenge && len(out) < limit {
+			out = append(out, r)
+		}
+	}
+	return out, nil
+}
+
 func (f *oauthRepoFake) FindPendingRequest(_ context.Context, _ Tx, code string, now time.Time) (domain.OAuthRequest, error) {
 	for _, r := range f.requests {
 		if r.ApprovalCode == code && r.Status == domain.OAuthRequestPending && now.Before(r.ExpiresAt) {

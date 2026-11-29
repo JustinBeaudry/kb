@@ -181,6 +181,32 @@ func (r *OAuthRepository) FindRequest(ctx context.Context, tx domain.Tx, id stri
 	return decodeOAuthRequest(rows[0])
 }
 
+// FindRequestsFor returns up to limit stored requests, of any status, from one
+// client with the given state and PKCE challenge, oldest first. It takes the
+// requests lock first, as AddRequest does, so two identical authorization
+// requests arriving together are checked and stored one at a time.
+func (r *OAuthRepository) FindRequestsFor(ctx context.Context, tx domain.Tx, clientID, state, codeChallenge string, at time.Time, limit int) ([]domain.OAuthRequest, error) {
+	if limit < 1 {
+		return nil, domain.ErrInvalidInput
+	}
+	rows, err := r.query(ctx, tx, `MERGE (l:OAuthLimit {id:'requests'}) SET l.at = $at
+WITH count(l) AS locked
+MATCH (r:OAuthRequest {clientID:$client, state:$state, codeChallenge:$challenge})
+RETURN `+oauthRequestFields+` ORDER BY r.createdAt, r.id LIMIT $limit`, map[string]any{"at": at.UTC().UnixNano(), "client": clientID, "state": state, "challenge": codeChallenge, "limit": int64(limit)})
+	if err != nil {
+		return nil, err
+	}
+	out := make([]domain.OAuthRequest, 0, len(rows))
+	for _, row := range rows {
+		req, err := decodeOAuthRequest(row)
+		if err != nil {
+			return nil, err
+		}
+		out = append(out, req)
+	}
+	return out, nil
+}
+
 // FindPendingRequest returns the pending, unexpired request holding an
 // approval code, or ErrForbidden.
 func (r *OAuthRepository) FindPendingRequest(ctx context.Context, tx domain.Tx, code string, now time.Time) (domain.OAuthRequest, error) {
