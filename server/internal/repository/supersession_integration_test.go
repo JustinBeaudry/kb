@@ -112,7 +112,7 @@ func TestNewerPublicationSupersedesPriorRevisionInRetrieval(t *testing.T) {
 		var seeds []domain.ClaimRevision
 		require.NoError(t, store.Within(t.Context(), func(ctx context.Context, tx domain.Tx) error {
 			var e error
-			seeds, e = auth.Seeds(ctx, tx, domain.Scope{ProjectID: "demo"}, "shared-finding", 50)
+			seeds, e = auth.Seeds(ctx, tx, domain.Scope{ProjectID: "demo"}, "shared-finding", 50, false)
 			return e
 		}))
 		var revisions []string

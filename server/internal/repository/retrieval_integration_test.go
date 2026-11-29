@@ -141,6 +141,41 @@ func TestRetrievalRealGraphAndUpload(t *testing.T) {
 			revisions = append(revisions, c.Revision)
 		}
 		assert.Equal(t, []string{"seeded-own"}, revisions, "the task owner must not see a candidate another client wrote")
+
+		// A project that shares candidates shows both, from outside the task,
+		// to any client authorized for the project; seeds find them too.
+		var shared domain.EligibilityResult
+		var seeds []domain.ClaimRevision
+		require.NoError(t, store.Within(t.Context(), func(ctx context.Context, tx domain.Tx) (err error) {
+			if seeds, err = retrievalRepo.Seeds(ctx, tx, domain.Scope{ProjectID: "demo"}, hostile, 50, true); err != nil {
+				return err
+			}
+			shared, err = retrievalRepo.EligibleShared(ctx, tx, other.Principal, domain.Scope{ProjectID: "demo"}, []string{"seeded-own", "seeded-foreign"})
+			return err
+		}))
+		seeded := []string{}
+		for _, c := range seeds {
+			seeded = append(seeded, c.Revision)
+		}
+		assert.ElementsMatch(t, []string{"seeded-own", "seeded-foreign"}, seeded)
+		revisions = []string{}
+		for _, c := range shared.Claims {
+			revisions = append(revisions, c.Revision)
+			assert.Equal(t, domain.ClaimCandidate, c.Status)
+		}
+		assert.ElementsMatch(t, []string{"seeded-own", "seeded-foreign"}, revisions)
+		var unshared []domain.ClaimRevision
+		require.NoError(t, store.Within(t.Context(), func(ctx context.Context, tx domain.Tx) (err error) {
+			unshared, err = retrievalRepo.Seeds(ctx, tx, domain.Scope{ProjectID: "demo"}, hostile, 50, false)
+			return err
+		}))
+		assert.Empty(t, unshared, "without sharing, project seeds never reach task candidates")
+		// Sharing never crosses projects: a principal outside demo sees none.
+		require.NoError(t, store.Within(t.Context(), func(ctx context.Context, tx domain.Tx) (err error) {
+			shared, err = retrievalRepo.EligibleShared(ctx, tx, other.Principal, domain.Scope{ProjectID: "secret"}, []string{"seeded-own", "seeded-foreign"})
+			return err
+		}))
+		assert.Empty(t, shared.Claims)
 	})
 	t.Run("evidence free hypothesis stays task local", func(t *testing.T) {
 		c, e := memory.Submit(t.Context(), agent.Principal, domain.CandidateInput{ClaimID: "task-hypothesis", Text: "A synthetic task hypothesis", Kind: "hypothesis", Scope: taskScope})

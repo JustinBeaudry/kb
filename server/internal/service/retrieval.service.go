@@ -21,10 +21,11 @@ type RetrievalSnapshot = domain.RetrievalSnapshot
 type EligibilityResult = domain.EligibilityResult
 type RetrievalRepository interface {
 	Snapshot(context.Context, Tx, domain.Principal, domain.Scope) (RetrievalSnapshot, error)
-	Seeds(context.Context, Tx, domain.Scope, string, int) ([]domain.ClaimRevision, error)
+	Seeds(context.Context, Tx, domain.Scope, string, int, bool) ([]domain.ClaimRevision, error)
 	CitationSeeds(context.Context, Tx, domain.Principal, domain.Scope, domain.FetchMode, domain.EvidenceRef, int) ([]domain.ClaimRevision, bool, error)
 	Neighbors(context.Context, Tx, []string, []string, int) ([]domain.ClaimRevision, error)
 	Eligible(context.Context, Tx, domain.Principal, domain.Scope, []string) (EligibilityResult, error)
+	EligibleShared(context.Context, Tx, domain.Principal, domain.Scope, []string) (EligibilityResult, error)
 }
 type TaskStateReader interface {
 	Latest(context.Context, Tx, domain.Scope) (domain.Checkpoint, string, error)
@@ -176,12 +177,25 @@ func (s *RetrievalService) Retrieve(ctx context.Context, p domain.Principal, inp
 				}
 			}
 		}
+		// Orientation and evidence retrieval also find the project's
+		// candidates from any task when the owner's policy shares them. Working
+		// retrieval stays this task's own view.
+		shared := false
+		if r.Mode != domain.RetrievalWorking && s.evidence != nil {
+			policy, e := s.evidence.Policy(ctx, tx, r.Scope.ProjectID)
+			switch {
+			case e == nil:
+				shared = policy.ShareCandidates
+			case !errors.Is(e, domain.ErrForbidden): // a project with no policy shares nothing
+				return e
+			}
+		}
 		queryText := r.Query
 		if len(r.EntityIDs) > 0 {
 			encoded, _ := json.Marshal(r.EntityIDs)
 			queryText = "@ids:" + string(encoded)
 		}
-		batch, e := s.repo.Seeds(ctx, tx, r.Scope, queryText, r.MaxVisited)
+		batch, e := s.repo.Seeds(ctx, tx, r.Scope, queryText, r.MaxVisited, shared)
 		if e != nil {
 			return e
 		}
@@ -197,12 +211,16 @@ func (s *RetrievalService) Retrieve(ctx context.Context, p domain.Principal, inp
 			result.Visited += len(batch)
 			ids := make([]string, 0, len(batch))
 			for _, c := range batch {
-				if !seen[c.Revision] && (c.Scope.TaskID == "" || (r.Mode == domain.RetrievalWorking && r.Scope.TaskID == c.Scope.TaskID && r.Scope.ProjectID == c.Scope.ProjectID)) {
+				if !seen[c.Revision] && (c.Scope.TaskID == "" || (r.Mode == domain.RetrievalWorking && r.Scope.TaskID == c.Scope.TaskID && r.Scope.ProjectID == c.Scope.ProjectID) || (shared && r.Scope.ProjectID == c.Scope.ProjectID)) {
 					seen[c.Revision] = true
 					ids = append(ids, c.Revision)
 				}
 			}
-			eligible, e := s.repo.Eligible(ctx, tx, p, r.Scope, ids)
+			eligibleFor := s.repo.Eligible
+			if shared {
+				eligibleFor = s.repo.EligibleShared
+			}
+			eligible, e := eligibleFor(ctx, tx, p, r.Scope, ids)
 			if e != nil {
 				return e
 			}
@@ -212,7 +230,7 @@ func (s *RetrievalService) Retrieve(ctx context.Context, p domain.Principal, inp
 			unavailable = unavailable || eligible.Unavailable
 			next := make([]string, 0, len(eligible.Claims))
 			for _, c := range eligible.Claims {
-				if !retrievalScope(c, r) || !applicable(c.Applicability, r.Applicability) || (c.Scope.ProjectID == "" && !lessonApplies(c.Applicability, r.Applicability)) {
+				if !retrievalScope(c, r, shared) || !applicable(c.Applicability, r.Applicability) || (c.Scope.ProjectID == "" && !lessonApplies(c.Applicability, r.Applicability)) {
 					continue
 				}
 				if eligible.SupersededSupport[c.Revision] {
@@ -268,6 +286,11 @@ func (s *RetrievalService) Retrieve(ctx context.Context, p domain.Principal, inp
 			}
 			if c.Status == domain.ClaimCandidate {
 				warnings = append(warnings, "unverified_task_candidate")
+				if r.Mode != domain.RetrievalWorking {
+					// Found through the project's shared candidates, possibly
+					// submitted by another client and not yet reviewed.
+					warnings = append(warnings, "unverified_shared_candidate")
+				}
 			} else if c.Scope.TaskID != "" {
 				warnings = append(warnings, "task_scoped_verified_observation")
 			}
@@ -338,8 +361,15 @@ func (s *RetrievalService) Retrieve(ctx context.Context, p domain.Principal, inp
 	}
 	return result, nil
 }
-func retrievalScope(c domain.ClaimRevision, r domain.RetrievalRequest) bool {
+
+// retrievalScope reports whether a claim belongs in this retrieval. Task
+// claims belong to their own task's working retrieval, and, when the project
+// shares candidates, to the project's orientation and evidence retrieval.
+func retrievalScope(c domain.ClaimRevision, r domain.RetrievalRequest, shared bool) bool {
 	if c.Status == domain.ClaimCandidate || (c.Status == domain.ClaimVerified && c.Scope.TaskID != "") {
+		if shared && r.Mode != domain.RetrievalWorking {
+			return c.Scope.TaskID != "" && c.Scope.ProjectID == r.Scope.ProjectID
+		}
 		return r.Mode == domain.RetrievalWorking && r.Scope.TaskID != "" && c.Scope.ProjectID == r.Scope.ProjectID && c.Scope.TaskID == r.Scope.TaskID && (r.Scope.SessionID == "" || c.Scope.SessionID == r.Scope.SessionID)
 	}
 	if c.Status != domain.ClaimVerified && c.Status != domain.ClaimDisputed {
