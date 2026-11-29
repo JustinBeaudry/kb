@@ -1,6 +1,6 @@
 import { describe, it, expect, beforeEach, afterEach } from "bun:test";
 import { mkdirSync, rmSync, writeFileSync, existsSync, utimesSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { tmpdir } from "./fixtures/tmp";
 import { join } from "node:path";
 import {
   computeManifestHash,

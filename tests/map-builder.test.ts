@@ -1,6 +1,6 @@
 import { describe, it, expect, afterEach, spyOn } from "bun:test";
 import { join } from "node:path";
-import { tmpdir } from "node:os";
+import { tmpdir } from "./fixtures/tmp";
 import * as fs from "node:fs";
 import { mkdirSync, writeFileSync, rmSync, symlinkSync } from "node:fs";
 import { buildPage, buildTree } from "../src/lib/map/builder";

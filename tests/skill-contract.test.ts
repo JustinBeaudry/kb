@@ -1,6 +1,6 @@
 import { describe, it, expect } from "bun:test";
 import { cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { tmpdir } from "./fixtures/tmp";
 import { dirname, join, relative, resolve } from "node:path";
 import { parseFrontmatter } from "../src/lib/frontmatter";
 

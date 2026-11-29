@@ -3,7 +3,7 @@ import { resolveVaultPath, checkVaultState, scaffoldVault } from "../src/lib/vau
 import { DEFAULT_VAULT_PATH, VAULT_DIRS, VAULT_FILES, VERSION } from "../src/lib/constants";
 import { mkdirSync, writeFileSync, rmSync, existsSync, readFileSync } from "node:fs";
 import { join } from "node:path";
-import { tmpdir } from "node:os";
+import { tmpdir } from "./fixtures/tmp";
 
 describe("resolveVaultPath", () => {
   const originalEnv = process.env.KB_VAULT;

@@ -23,7 +23,7 @@ export const policy = (): CapturePolicy => ({
 });
 
 import { mkdtemp, readFile, readdir, rm, stat } from "node:fs/promises";
-import { tmpdir } from "node:os";
+import { tmpdir } from "./tmp";
 import { join } from "node:path";
 import { DiskSpool } from "../../src/capture/spool";
 export async function spoolFixture(limit?: number) {

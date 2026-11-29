@@ -2,7 +2,7 @@ import { expect, test } from "bun:test";
 import { runCommand } from "citty";
 import { spawn } from "node:child_process";
 import { chmod, mkdir, mkdtemp, rm, writeFile } from "node:fs/promises";
-import { tmpdir } from "node:os";
+import { tmpdir } from "./fixtures/tmp";
 import { join, resolve } from "node:path";
 import { createRemoteCommand } from "../src/commands/remote";
 import { HTTPMemoryGateway } from "../src/gateways/memory.gateway";
