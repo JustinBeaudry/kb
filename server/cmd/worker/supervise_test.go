@@ -203,9 +203,24 @@ func TestSuperviseWaitsOutAMaintenanceClosure(t *testing.T) {
 		}
 	})
 	require.NoError(t, err)
+	lines := strings.Split(strings.TrimSpace(logs.String()), "\n")
 	var first map[string]any
-	require.NoError(t, json.Unmarshal([]byte(strings.SplitN(logs.String(), "\n", 2)[0]), &first))
+	require.NoError(t, json.Unmarshal([]byte(lines[0]), &first))
 	assert.Equal(t, "worker_waiting_for_maintenance", first["msg"])
+	// Once kb reopens, the worker says it is serving and how long it waited.
+	// A deadline check already past its maintenance test may still log a
+	// wait after it, so look for the record rather than the last line.
+	var ready map[string]any
+	for _, line := range lines {
+		var record map[string]any
+		require.NoError(t, json.Unmarshal([]byte(line), &record))
+		if record["msg"] == "worker_ready" {
+			ready = record
+		}
+	}
+	require.NotNil(t, ready, "worker_ready was not logged")
+	assert.EqualValues(t, 1, ready["attempt"])
+	assert.GreaterOrEqual(t, ready["waited_ms"], float64(60))
 }
 
 func TestSuperviseStopsWhenMaintenanceGaveWayToAnOutage(t *testing.T) {

@@ -60,6 +60,10 @@ type startupHooks struct {
 // restart budget ran out. While admission keeps refusing for maintenance, the
 // deadline keeps waiting and logs worker_waiting_for_maintenance each window.
 // The window and backoff reset only after an attempt served for healthy.
+//
+// Each attempt that becomes ready logs worker_ready with its attempt number and
+// waited_ms, the time since the current run of failures began, so an operator
+// can see from the logs alone that the worker came back after kb reopened.
 func superviseStartup(ctx context.Context, logger *slog.Logger, policy startupRetry, attempt func(context.Context, startupHooks) error) error {
 	backoff := policy.initial
 	var failingSince time.Time
@@ -68,7 +72,11 @@ func superviseStartup(ctx context.Context, logger *slog.Logger, policy startupRe
 		if failingSince.IsZero() {
 			failingSince = started
 		}
-		result := runAttempt(ctx, logger, policy, failingSince.Add(policy.giveUp), attempt)
+		since, attemptN := failingSince, n
+		onReady := func() {
+			logger.Info("worker_ready", "attempt", int64(attemptN), "waited_ms", time.Since(since).Milliseconds())
+		}
+		result := runAttempt(ctx, logger, policy, failingSince.Add(policy.giveUp), onReady, attempt)
 		err, readyAt, timedOut := result.err, result.readyAt, result.timedOut
 		if ctx.Err() != nil {
 			return nil
@@ -114,8 +122,9 @@ type attemptResult struct {
 // admitted or became ready first. An attempt that reports admitted after the
 // deadline fired got its permit in time and is not treated as timed out. A
 // deadline that finds admission refused for maintenance within policy.closed
-// waits another policy.giveUp instead.
-func runAttempt(ctx context.Context, logger *slog.Logger, policy startupRetry, deadline time.Time, attempt func(context.Context, startupHooks) error) attemptResult {
+// waits another policy.giveUp instead. onReady runs once, when the attempt
+// first reports ready.
+func runAttempt(ctx context.Context, logger *slog.Logger, policy startupRetry, deadline time.Time, onReady func(), attempt func(context.Context, startupHooks) error) attemptResult {
 	admissionCtx, cancelAdmission := context.WithCancel(ctx)
 	defer cancelAdmission()
 	var state atomic.Int32
@@ -130,6 +139,7 @@ func runAttempt(ctx context.Context, logger *slog.Logger, policy startupRetry, d
 			if state.CompareAndSwap(from, attemptReady) {
 				now := time.Now()
 				readyAt.Store(&now)
+				onReady()
 				return
 			}
 		}
