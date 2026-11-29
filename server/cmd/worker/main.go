@@ -249,9 +249,6 @@ func runCapture(parent context.Context, logger *slog.Logger, opts captureOptions
 	}
 	startupFinished = true
 	health.Ready(service.NewHealthService(admission, store, objects, journal, 5*time.Second, mc.InstanceID))
-	if opts.ready != nil {
-		opts.ready()
-	}
 	capture := service.NewCaptureService(store, repo, jobsRepo, objects)
 	handlers := map[string]platform.RunJob{"capture.reconcile": func(ctx context.Context, job domain.Job, lease domain.Lease) error {
 		return capture.Reconcile(ctx, job, lease, jobs)
@@ -267,6 +264,11 @@ func runCapture(parent context.Context, logger *slog.Logger, opts captureOptions
 	dreaming, err := composeDreaming(store, jobs, jobsRepo, recorder)
 	if err != nil {
 		return platform.AtStage("dreaming", err)
+	}
+	// Report ready only once every fallible composition step has passed, so
+	// worker_ready never precedes a startup failure.
+	if opts.ready != nil {
+		opts.ready()
 	}
 	handlers[service.DreamJobKind] = dreaming.Process
 	dreams := &dreamScheduler{dreaming: dreaming}
