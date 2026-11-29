@@ -47,8 +47,10 @@ type OAuthAuthorizeInput struct {
 // OAuthRedirectError is an error the client learns at its redirect URI
 // (RFC 6749 §4.1.2.1). Every other Authorize error is shown on kb's own page
 // and never redirected, because the redirect URI is not yet known to be the
-// client's.
-type OAuthRedirectError struct{ Code, Description string }
+// client's. RedirectURI is the registered URI the request matched, taken from
+// the registration rather than the request, so the error can only be sent to
+// an address the client registered.
+type OAuthRedirectError struct{ Code, Description, RedirectURI string }
 
 func (e *OAuthRedirectError) Error() string { return "oauth " + e.Code }
 
@@ -90,25 +92,30 @@ func (s *OAuthService) Authorize(ctx context.Context, in OAuthAuthorizeInput) (O
 	if err != nil {
 		return OAuthAuthorization{}, err
 	}
-	if in.RedirectURI == "" || !slices.Contains(reg.RedirectURIs, in.RedirectURI) {
+	registered := slices.Index(reg.RedirectURIs, in.RedirectURI)
+	if in.RedirectURI == "" || registered < 0 {
 		return OAuthAuthorization{}, domain.ErrUnauthorized
 	}
+	redirectTo := reg.RedirectURIs[registered]
+	redirectErr := func(code, description string) error {
+		return &OAuthRedirectError{Code: code, Description: description, RedirectURI: redirectTo}
+	}
 	if in.ResponseType != "code" {
-		return OAuthAuthorization{}, &OAuthRedirectError{"unsupported_response_type", "kb supports response_type=code only."}
+		return OAuthAuthorization{}, redirectErr("unsupported_response_type", "kb supports response_type=code only.")
 	}
 	if !domain.ValidOAuthState(in.State) {
-		return OAuthAuthorization{}, &OAuthRedirectError{"invalid_request", "state is required: up to 512 printable ASCII characters."}
+		return OAuthAuthorization{}, redirectErr("invalid_request", "state is required: up to 512 printable ASCII characters.")
 	}
 	if in.CodeChallengeMethod != "S256" || !domain.ValidCodeChallenge(in.CodeChallenge) {
-		return OAuthAuthorization{}, &OAuthRedirectError{"invalid_request", "PKCE is required: code_challenge_method=S256 with a 43-character code_challenge."}
+		return OAuthAuthorization{}, redirectErr("invalid_request", "PKCE is required: code_challenge_method=S256 with a 43-character code_challenge.")
 	}
 	resource, ok := s.oauthResource(in.Resource)
 	if !ok {
-		return OAuthAuthorization{}, &OAuthRedirectError{"invalid_target", "resource must be kb's MCP endpoint or its /v1 API."}
+		return OAuthAuthorization{}, redirectErr("invalid_target", "resource must be kb's MCP endpoint or its /v1 API.")
 	}
 	scope, err := domain.ParseOAuthScope(in.Scope)
 	if err != nil {
-		return OAuthAuthorization{}, &OAuthRedirectError{"invalid_scope", "scope holds project:<id> entries and agent capabilities only."}
+		return OAuthAuthorization{}, redirectErr("invalid_scope", "scope holds project:<id> entries and agent capabilities only.")
 	}
 	cookie := rand.Text()
 	req := domain.OAuthRequest{
@@ -130,7 +137,7 @@ func (s *OAuthService) Authorize(ctx context.Context, in OAuthAuthorizeInput) (O
 		return domain.ErrUnavailable
 	})
 	if errors.Is(err, domain.ErrBudget) {
-		return OAuthAuthorization{}, &OAuthRedirectError{"temporarily_unavailable", "Too many requests are waiting for the owner. Try again later."}
+		return OAuthAuthorization{}, redirectErr("temporarily_unavailable", "Too many requests are waiting for the owner. Try again later.")
 	}
 	if err != nil {
 		return OAuthAuthorization{}, err
