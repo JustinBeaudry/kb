@@ -8,7 +8,7 @@ import {
   symlink,
   mkdir,
 } from "node:fs/promises";
-import { tmpdir } from "node:os";
+import { tmpdir } from "./fixtures/tmp";
 import { join } from "node:path";
 import { DiskSpool } from "../src/capture/spool";
 import { filterEvent } from "../src/capture/policy";

@@ -1,7 +1,7 @@
 import { test, expect } from "bun:test";
 import { spawn } from "node:child_process";
 import { chmod, mkdtemp, rm, writeFile } from "node:fs/promises";
-import { tmpdir } from "node:os";
+import { tmpdir } from "./fixtures/tmp";
 import { join, resolve } from "node:path";
 import type { CaptureError, CredentialStore, Result } from "../src/capture/types";
 import { launchRemoteMCP } from "../src/services/remote-mcp.service";

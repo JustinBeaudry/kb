@@ -1,6 +1,6 @@
 import { describe, it, expect } from "bun:test";
 import { join } from "node:path";
-import { tmpdir } from "node:os";
+import { tmpdir } from "./fixtures/tmp";
 import { existsSync, rmSync } from "node:fs";
 
 describe("kb uninstall (integration)", () => {
