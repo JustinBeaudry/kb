@@ -28,14 +28,7 @@ func productionAdminRoute(ctx context.Context, out io.Writer) (adminRoute, func(
 			child, err = gateway.BeginHostAdminChild(ctx, req, os.NewFile(4, "host-execution"))
 			return false, err
 		}
-		path := os.Getenv("KB_HOST_ADMIN_SOCKET")
-		if path == "" {
-			path = "/data/kb/control/admin.sock"
-		}
-		if err := dropRootForSocket(path); err != nil {
-			return true, err
-		}
-		client, err := gateway.NewUnixHostAdminClient(path, os.Geteuid())
+		client, err := gateway.NewUnixHostAdminClient(hostAdminSocketPath(), os.Geteuid())
 		if err != nil {
 			return true, err
 		}
@@ -117,15 +110,35 @@ func completedAdminOutcome(ctx context.Context, err error) string {
 	return completedAdminCode(err)
 }
 
+// hostAdminSocketPath is the protected socket local callers dial.
+func hostAdminSocketPath() string {
+	if path := os.Getenv("KB_HOST_ADMIN_SOCKET"); path != "" {
+		return path
+	}
+	return "/data/kb/control/admin.sock"
+}
+
 // adminEUID and becomeAdminUser are replaced in tests.
 var (
 	adminEUID       = os.Geteuid
 	becomeAdminUser = gateway.BecomeUser
 )
 
+// rootDrop records the user a root caller became, so a credential descriptor
+// that the root shell opened can be refused with the way to open it instead.
+var rootDrop struct {
+	done     bool
+	uid, gid int
+}
+
+// errRootOwnedSink is a credential descriptor opened by the root shell, which
+// the runtime user kb-admin became can neither prove private nor hand over.
+var errRootOwnedSink = fmt.Errorf("%w: credential descriptor owned by root", domain.ErrInvalidInput)
+
 // dropRootForSocket lets kb-admin run as typed from a root shell on the host,
-// such as a Railway SSH shell: root becomes the host socket's owner before
-// dialing, as kb-supervisor does. It only ever gives privileges up. Anything
+// such as a Railway SSH shell: root becomes the host socket's owner before it
+// reads arguments or descriptors, as kb-supervisor does, so the rest of the
+// command runs exactly as it would under setpriv. It only ever gives privileges up. Anything
 // it can't establish is left to the socket validation that follows, which
 // refuses a socket the current user does not own.
 func dropRootForSocket(path string) error {
@@ -151,5 +164,6 @@ func dropRootForSocket(path string) error {
 	if becomeAdminUser(uid, gid) != nil {
 		return domain.ErrForbidden
 	}
+	rootDrop.done, rootDrop.uid, rootDrop.gid = true, uid, gid
 	return nil
 }

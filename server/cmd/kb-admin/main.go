@@ -135,6 +135,14 @@ Successful deletion excludes active data; BackupState expiry_pending records ret
 `
 
 func main() {
+	// A supervisor-spawned child already runs as the runtime user and never
+	// reaches the socket; only a local caller may need to leave root first.
+	if os.Getenv("KB_HOST_EXECUTION_FD") == "" {
+		if err := dropRootForSocket(hostAdminSocketPath()); err != nil {
+			fmt.Fprintln(os.Stderr, "administration_unavailable: could not switch from root to the host socket's owner")
+			os.Exit(1)
+		}
+	}
 	if err := run(context.Background(), os.Args[1:], os.Stdout); err != nil {
 		fmt.Fprintln(os.Stderr, safeError(err))
 		os.Exit(1)
@@ -167,6 +175,8 @@ func safeError(err error) string {
 		return prefix + "unknown_outcome: retry the exact request with the same idempotency key or inspect status"
 	case errors.Is(err, domain.ErrConflict):
 		return prefix + "conflict: setup already initialized or expected state changed; check controlled service state"
+	case errors.Is(err, errRootOwnedSink):
+		return fmt.Sprintf("%sinvalid_input: kb-admin switched from root to the runtime user, but the root shell opened the credential descriptor; open it as that user instead: setpriv --reuid=%d --regid=%d --clear-groups sh -c 'umask 077; exec 3>FILE; exec kb-admin COMMAND --credential-fd 3'", prefix, rootDrop.uid, rootDrop.gid)
 	case errors.Is(err, domain.ErrInvalidInput):
 		return prefix + "invalid_input: check kb-admin help and protected descriptor prerequisites"
 	default:
@@ -650,6 +660,10 @@ func protectedDescriptor(ctx context.Context, fd int) (*os.File, error) {
 		return nil, domain.ErrInvalidInput
 	}
 	stat, ok := info.Sys().(*syscall.Stat_t)
+	if ok && rootDrop.done && stat.Uid == 0 {
+		_ = file.Close()
+		return nil, errRootOwnedSink
+	}
 	if !ok || stat.Uid != uint32(os.Geteuid()) {
 		_ = file.Close()
 		return nil, domain.ErrInvalidInput
