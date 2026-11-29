@@ -145,7 +145,8 @@
     "api": {
       "KB_LISTEN": "[::]:8080",
       "PORT": "8080",
-      "KB_INGRESS_TRANSPORT": "railway-edge", "KB_PUBLIC_URL": "https://kb.beaudry.dev"
+      "KB_INGRESS_TRANSPORT": "railway-edge",
+      "KB_PUBLIC_URL": "https://kb.beaudry.dev"
     },
     "worker": {
       "KB_WORKER_HEALTH_LISTEN": "[::]:8081",
