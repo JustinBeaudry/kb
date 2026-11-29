@@ -1,0 +1,106 @@
+name: Uptime
+# Probes the public api's readiness on a schedule and keeps one issue open
+# while kb is not ready, so the owner hears once per outage rather than once
+# per run. Readiness is false while kb is closed for maintenance, while the api
+# starts, and while a dependency probe fails (docs/runbooks/observability.md).
+on:
+  schedule:
+    - cron: '*/15 * * * *'
+  workflow_dispatch:
+permissions: {}
+concurrency:
+  group: uptime
+  cancel-in-progress: false
+jobs:
+  readiness:
+    name: Public readiness
+    if: github.repository == 'JustinBeaudry/kb'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 8
+    permissions:
+      issues: write
+    env:
+      KB_PUBLIC_URL: ${{ vars.KB_PUBLIC_URL || 'https://api-production-15a1f.up.railway.app' }}
+      GH_TOKEN: ${{ github.token }}
+      GH_REPO: ${{ github.repository }}
+      RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+      ISSUE_TITLE: 'Uptime: kb is not ready'
+    steps:
+      - name: Check /livez and /readyz
+        id: probe
+        shell: bash
+        run: |
+          set -euo pipefail
+          case "$KB_PUBLIC_URL" in
+            https://*) ;;
+            *) echo "::error::KB_PUBLIC_URL must be an https URL"; exit 1 ;;
+          esac
+          base="${KB_PUBLIC_URL%/}"
+          probe() {
+            # Prints "<http status> <first 512 bytes of the body>"; never follows redirects.
+            local out status
+            out="$(mktemp)"
+            status="$(curl --silent --show-error --proto '=https' --max-time 15 \
+              --output "$out" --write-out '%{http_code}' "$base$1")" || status=000
+            printf '%s %s\n' "$status" "$(head -c 512 "$out" | tr -d '\r\n')"
+            rm -f "$out"
+          }
+          # Readiness is sampled every 30 seconds and can lag a deploy, so kb
+          # counts as not ready only after about two minutes of failures.
+          ready=false
+          for attempt in 1 2 3 4 5; do
+            live="$(probe /livez)"
+            readyz="$(probe /readyz)"
+            live_status="${live%% *}"
+            ready_status="${readyz%% *}"
+            ready_body="${readyz#* }"
+            echo "attempt $attempt: livez $live_status, readyz $ready_status"
+            if [ "$live_status" = 200 ] && [ "$ready_status" = 200 ] \
+              && [ "$(jq -r '.ok // false' <<<"$ready_body" 2>/dev/null || echo false)" = true ]; then
+              ready=true
+              break
+            fi
+            if [ "$attempt" -lt 5 ]; then sleep 30; fi
+          done
+          # Only closed reason codes leave this step, never the raw body.
+          reasons="$(jq -r '(.reasons // []) | map(strings | select(test("^[a-z_]{1,40}$"))) | join(", ")' <<<"$ready_body" 2>/dev/null || true)"
+          case "$ready_status" in ''|*[!0-9]*) ready_status=000 ;; esac
+          {
+            echo "ready=$ready"
+            echo "status=$ready_status"
+            echo "reasons=$reasons"
+          } >> "$GITHUB_OUTPUT"
+          if [ "$ready" = true ]; then
+            echo "kb is ready." >> "$GITHUB_STEP_SUMMARY"
+          else
+            echo "kb has not been ready for about two minutes (readyz $ready_status${reasons:+, reasons: $reasons})." >> "$GITHUB_STEP_SUMMARY"
+          fi
+      - name: Open or close the outage issue
+        shell: bash
+        env:
+          READY: ${{ steps.probe.outputs.ready }}
+          STATUS: ${{ steps.probe.outputs.status }}
+          REASONS: ${{ steps.probe.outputs.reasons }}
+        run: |
+          set -euo pipefail
+          open_issue="$(gh api "repos/$GH_REPO/issues?state=open&creator=github-actions%5Bbot%5D&per_page=100" \
+            --jq "map(select(.pull_request == null and .title == env.ISSUE_TITLE)) | first | .number // empty")"
+          now="$(date -u +%Y-%m-%dT%H:%MZ)"
+          if [ "$READY" = true ]; then
+            if [ -n "$open_issue" ]; then
+              gh issue comment "$open_issue" --body "kb was ready again at $now ([run]($RUN_URL))."
+              gh issue close "$open_issue" --reason completed
+            fi
+            exit 0
+          fi
+          if [ -n "$open_issue" ]; then
+            echo "Issue #$open_issue is already open for this outage."
+            exit 0
+          fi
+          body="$(printf '%s\n' \
+            "The public api has not been ready since about $now: \`/readyz\` answered $STATUS${REASONS:+ with reasons \`$REASONS\`}." \
+            "" \
+            "\`maintenance\` means kb is closed for maintenance. Check the graph's \`maintenance_closed\` log line and private supervisor status, then follow docs/runbooks/observability.md and docs/runbooks/recovery.md." \
+            "" \
+            "This workflow closes the issue when kb is ready again. [Run]($RUN_URL)")"
+          gh issue create --title "$ISSUE_TITLE" --body "$body"

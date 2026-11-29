@@ -10,7 +10,7 @@ Status as of 2026-11-29. Items are in priority order within each tier. Linear tr
 - **Any AI tool can connect:** remote MCP at `/mcp` with a bearer for Claude Code, Codex, Cursor, Gemini CLI and Hermes, and OAuth (including Claude's published client identity) for Claude, ChatGPT and other apps, each grant approved by the owner on the host. The kb command line signs in the same way with `kb remote login`, with a grant that reaches only the HTTP API under `/v1`. Agents without MCP get OpenAI and Gemini function definitions and typed TypeScript and Python clients.
 - **People read and correct it in Obsidian:** `vault-sync` keeps a read-only view current, and an edited page goes back as a candidate for the owner to judge.
 - **Running:** Railway project `kb-memory` (api, worker, graph, four buckets), with the three services built from GitHub at a merged commit of `main`. Deploys are still started by hand.
-- **Not yet true:** production holds no real knowledge yet; `main` deploys without waiting for CI; no Railway alerts; `main` has no branch protection.
+- **Not yet true:** production holds no real knowledge yet; `main` deploys without waiting for CI; no Railway alerts beyond the scheduled readiness check; `main` has no branch protection.
 
 ## Tier 0: run reliably
 
@@ -18,7 +18,7 @@ Status as of 2026-11-29. Items are in priority order within each tier. Linear tr
 2. **Back up after each deploy that changes the schema.** `main` is deployed. Migrations 007, 008, 010, 011 and later change the backup schema digest, so the first backup after deploying one is the new restore baseline. Keep graph deployment `5ed3e589` for restoring backups from before 007.
 3. **Deploy from CI, not from a laptop.** Connect the three services to GitHub with "wait for CI", so main deploys only after the Memory service and Security workflows pass.
 4. **Keep security patches from breaking restore** (done). Restore compares a restore-format digest of kb's backup format and the graph edition and version, not the whole tool manifest, so Go, library and base-image patch releases no longer start a restore boundary. The real-graph runtime test restores a backup on a build with a newer Go patch release and refuses one from another graph version.
-5. **Alerts.** Railway monitors on api readiness, worker restarts, backup age and `maintenance_closed`, matching the thresholds in `docs/runbooks/observability.md`. On 2026-11-28 a graph deploy left an operation's outcome unknown, and kb stayed closed for over a day before anyone looked, though the graph logged `maintenance_closed` every five minutes.
+5. **Alerts.** Partly done: the `Uptime` workflow checks public readiness every 15 minutes and opens an issue when the api isn't ready, so a closed or unready api is noticed within about 20 minutes (see [observability](runbooks/observability.md)). Still to do: Railway monitors on api readiness, worker restarts, backup age and `maintenance_closed`, matching the thresholds in `docs/runbooks/observability.md`. On 2026-11-28 a graph deploy left an operation's outcome unknown, and kb stayed closed for over a day before anyone looked, though the graph logged `maintenance_closed` every five minutes.
 6. **Operator commands work from a Railway shell** (done, kb#64). A Railway SSH shell opens as root, and `kb-supervisor` now drops to the socket's owner by itself, so `kb-supervisor status` and `settle` run as typed.
 
 ## Tier 1: any AI provider can share one memory
