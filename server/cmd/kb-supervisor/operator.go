@@ -206,31 +206,12 @@ type wrongUserError struct{ uid, gid uint32 }
 func (e wrongUserError) Error() string { return domain.ErrForbidden.Error() }
 func (e wrongUserError) Unwrap() error { return domain.ErrForbidden }
 
-// effectiveUID and becomeUser are replaced in tests.
+// effectiveUID, becomeUser and socketOwnerForRoot are replaced in tests.
 var (
-	effectiveUID = os.Geteuid
-	becomeUser   = func(uid, gid int) error {
-		if err := syscall.Setgroups(nil); err != nil {
-			return err
-		}
-		if err := syscall.Setgid(gid); err != nil {
-			return err
-		}
-		return syscall.Setuid(uid)
-	}
+	effectiveUID       = os.Geteuid
+	becomeUser         = gateway.BecomeUser
+	socketOwnerForRoot = gateway.SocketOwnerForRoot
 )
-
-// socketOwnerForRoot names the user root should become to reach the socket:
-// its owner, when the private directory holding it belongs to that same user
-// and no one else can write there. A Railway SSH shell opens as root, and the
-// supervisor answers only its own user, so this spares the operator setpriv.
-func socketOwnerForRoot(euid int, dir os.FileInfo, sock *syscall.Stat_t) (uid, gid int, ok bool) {
-	d, isStat := dir.Sys().(*syscall.Stat_t)
-	if euid != 0 || !isStat || !dir.IsDir() || sock.Uid == 0 || d.Uid != sock.Uid || dir.Mode().Perm()&0022 != 0 {
-		return 0, 0, false
-	}
-	return int(sock.Uid), int(sock.Gid), true
-}
 
 func callOperator(ctx context.Context, path string, r operatorRequest, stdout io.Writer) error {
 	// Check the named socket before dialing, then authenticate the connected peer.
