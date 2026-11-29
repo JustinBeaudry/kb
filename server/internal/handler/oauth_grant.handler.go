@@ -9,6 +9,7 @@ import (
 	"log/slog"
 	"net/http"
 	"net/url"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -83,7 +84,8 @@ and capabilities: <strong>{{if .Capabilities}}{{.Capabilities}}{{else}}none name
 <p>Approval code</p>
 <p class="code">{{.Code}}</p>
 <p>Nothing is granted from this page. If you started this and the host above is the app you expect, approve it on the kb host:</p>
-<pre>kb-admin oauth-approve --code {{.Code}} --project PROJECT --capabilities retrieval:read --ttl 720h</pre>
+<pre>kb-admin oauth-approve --code {{.Code}}{{.ApproveArgs}}</pre>{{if .NeedsProject}}
+<p>Replace PROJECT with the projects to grant, separated by commas.</p>{{end}}
 <p>or refuse it with <code>kb-admin oauth-deny --code {{.Code}}</code>. If you did not start this, close this page. The request expires in 10 minutes.</p>
 <p role="status">Waiting for your decision. This page checks again every few seconds and returns you to the app once you decide.</p>
 <p><a href="{{.Continue}}">I've approved it, continue</a></p>
@@ -122,6 +124,8 @@ and capabilities: <strong>{{if .Capabilities}}{{.Capabilities}}{{else}}none name
 
 type approvalPage struct {
 	ID, Host, Publisher, Name, Projects, Capabilities, Code string
+	ApproveArgs                                             string // the rest of the suggested approve command, after the code
+	NeedsProject                                            bool   // the suggested command holds a PROJECT placeholder
 	Continue, Refresh                                       string // where, and after how many seconds, the page checks again
 	API                                                     bool   // the grant's tokens reach /v1/, not /mcp
 }
@@ -139,12 +143,64 @@ func newApprovalPage(req domain.OAuthRequest) approvalPage {
 			publisher = u.Host
 		}
 	}
+	args, needsProject := approveArguments(req.Requested)
 	return approvalPage{
+		ApproveArgs: args, NeedsProject: needsProject,
 		ID: req.ID, Host: host, Publisher: publisher, Name: req.ClientName, Code: displayCode(req.ApprovalCode),
 		Continue: OAuthRequestsPath + url.PathEscape(req.ID) + OAuthContinueSuffix, Refresh: oauthContinueRefresh,
 		Projects: strings.Join(req.Requested.Projects, ", "), Capabilities: strings.Join(req.Requested.Capabilities, ", "),
 		API: req.Resource == domain.OAuthResourceAPI,
 	}
+}
+
+// approveArguments suggests the kb-admin oauth-approve arguments that grant
+// what the request asked for: no --project when it names one project, since
+// kb-admin then grants that one, the named projects when it names several,
+// and a PROJECT placeholder when it names none. It reports whether the
+// placeholder is there. Every value it copies has passed ParseOAuthScope, and
+// it checks again that each is plain, so the line is safe to paste into a
+// shell; anything else falls back to the placeholder or to retrieval:read.
+func approveArguments(requested domain.OAuthScope) (string, bool) {
+	var b strings.Builder
+	needsProject := false
+	switch projects := requested.Projects; {
+	case len(projects) == 1 && shellPlain(projects[0]):
+	case len(projects) > 1 && allFunc(projects, shellPlain):
+		b.WriteString(" --project " + strings.Join(projects, ","))
+	default:
+		b.WriteString(" --project PROJECT")
+		needsProject = true
+	}
+	capabilities := "retrieval:read"
+	if caps := requested.Capabilities; len(caps) > 0 && allFunc(caps, func(c string) bool { return slices.Contains(domain.OAuthGrantCapabilities, c) }) {
+		capabilities = strings.Join(caps, ",")
+	}
+	b.WriteString(" --capabilities " + capabilities + " --ttl 720h")
+	return b.String(), needsProject
+}
+
+// shellPlain reports whether s is a project name a shell reads as one word.
+func shellPlain(s string) bool {
+	if s == "" || len(s) > 128 || s[0] == '-' {
+		return false
+	}
+	for _, r := range s {
+		switch {
+		case r >= 'A' && r <= 'Z', r >= 'a' && r <= 'z', r >= '0' && r <= '9', r == '.', r == '-', r == '_':
+		default:
+			return false
+		}
+	}
+	return true
+}
+
+func allFunc(values []string, ok func(string) bool) bool {
+	for _, v := range values {
+		if !ok(v) {
+			return false
+		}
+	}
+	return true
 }
 
 // serveGrants answers the grant endpoints and reports whether the path was

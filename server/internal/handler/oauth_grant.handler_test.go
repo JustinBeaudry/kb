@@ -341,7 +341,7 @@ func TestOAuthContinueWorksWithoutScript(t *testing.T) {
 	for _, want := range []string{
 		"An app is asking for access to kb", "app.example", "publisher.example", "&lt;script&gt;alert(1)&lt;/script&gt;",
 		"demo", "retrieval:read", "kb's HTTP API", "ABCD-EFGH",
-		"kb-admin oauth-approve --code ABCD-EFGH", "kb-admin oauth-deny --code ABCD-EFGH", "expires in 10 minutes",
+		"kb-admin oauth-approve --code ABCD-EFGH --capabilities retrieval:read --ttl 720h", "kb-admin oauth-deny --code ABCD-EFGH", "expires in 10 minutes",
 	} {
 		assert.Contains(t, body, want, "the page shows the whole request again")
 	}
@@ -391,5 +391,42 @@ func TestOAuthContinueWorksWithoutScript(t *testing.T) {
 		w = cont(newGrantsFake(), method, path, cookie)
 		assert.Equal(t, http.StatusMethodNotAllowed, w.Code, method)
 		assert.Equal(t, "GET", w.Header().Get("Allow"), method)
+	}
+}
+
+func TestApproveArgumentsSuggestWhatTheRequestAsked(t *testing.T) {
+	for name, tc := range map[string]struct {
+		scope        domain.OAuthScope
+		want         string
+		needsProject bool
+	}{
+		"one project is inferred": {
+			domain.OAuthScope{Projects: []string{"justin"}, Capabilities: []string{"retrieval:read", "status:read", "memory:export"}},
+			" --capabilities retrieval:read,status:read,memory:export --ttl 720h", false,
+		},
+		"several projects are named": {
+			domain.OAuthScope{Projects: []string{"demo", "notes"}, Capabilities: []string{"retrieval:read"}},
+			" --project demo,notes --capabilities retrieval:read --ttl 720h", false,
+		},
+		"no project needs a choice": {
+			domain.OAuthScope{},
+			" --project PROJECT --capabilities retrieval:read --ttl 720h", true,
+		},
+		"an unsafe project falls back": {
+			domain.OAuthScope{Projects: []string{"a;rm -rf ~"}, Capabilities: []string{"retrieval:read"}},
+			" --project PROJECT --capabilities retrieval:read --ttl 720h", true,
+		},
+		"a project like a flag falls back": {
+			domain.OAuthScope{Projects: []string{"-x"}},
+			" --project PROJECT --capabilities retrieval:read --ttl 720h", true,
+		},
+		"an unknown capability falls back": {
+			domain.OAuthScope{Projects: []string{"demo"}, Capabilities: []string{"retrieval:read", "$(id)"}},
+			" --capabilities retrieval:read --ttl 720h", false,
+		},
+	} {
+		got, needs := approveArguments(tc.scope)
+		assert.Equal(t, tc.want, got, name)
+		assert.Equal(t, tc.needsProject, needs, name)
 	}
 }
