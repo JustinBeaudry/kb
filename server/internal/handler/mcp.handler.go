@@ -302,9 +302,9 @@ func (s *MCPServer) handleOne(ctx context.Context, trimmed []byte) ([]byte, bool
 var mcpToolNames = []string{"memory_orient", "memory_search", "memory_fetch", "memory_submit_candidate", "memory_checkpoint", "memory_status"}
 
 // countedCall runs one tool call and, for a known tool, reports it with the
-// project its arguments name, if any. A call counts as allowed only when its
-// arguments were valid, nothing it authorized was refused and it did not
-// answer forbidden or unauthorized. Only project_id is read here; the call
+// project its arguments name, if any. A call counts as allowed only when it
+// answered with a result: its arguments were valid, nothing it authorized was
+// refused and it returned no error. Only project_id is read here; the call
 // itself validates every argument.
 func (s *MCPServer) countedCall(ctx context.Context, id json.RawMessage, name string, raw json.RawMessage) ([]byte, error) {
 	if s.toolCalled == nil || !slices.Contains(mcpToolNames, name) {
@@ -319,29 +319,19 @@ func (s *MCPServer) countedCall(ctx context.Context, id json.RawMessage, name st
 		ProjectID string `json:"project_id"`
 	}
 	_ = json.Unmarshal(raw, &a)
-	s.toolCalled(ctx, name, a.ProjectID, err == nil && !denied && !refusedFrame(frame))
+	s.toolCalled(ctx, name, a.ProjectID, err == nil && !denied && !errorFrame(frame))
 	return frame, err
 }
 
-// refusedFrame reports whether a tool response is a forbidden or
-// unauthorized error. A service can refuse before it records any decision,
-// such as a missing capability, so the response itself is checked too.
-func refusedFrame(frame []byte) bool {
+// errorFrame reports whether a tool response carries an error rather than a
+// result. A service can refuse before it records any decision, such as a
+// missing capability, and a stale continuation is refused before any service
+// runs, so the response itself decides too.
+func errorFrame(frame []byte) bool {
 	var response struct {
 		Result toolResult `json:"result"`
 	}
-	if json.Unmarshal(frame, &response) != nil || !response.Result.IsError || len(response.Result.Content) != 1 {
-		return false
-	}
-	var payload struct {
-		Error struct {
-			Code string `json:"code"`
-		} `json:"error"`
-	}
-	if json.Unmarshal([]byte(response.Result.Content[0].Text), &payload) != nil {
-		return false
-	}
-	return payload.Error.Code == problemFor(domain.ErrForbidden).code || payload.Error.Code == problemFor(domain.ErrUnauthorized).code
+	return json.Unmarshal(frame, &response) != nil || response.Result.IsError
 }
 
 // validRequestID accepts JSON-RPC string, number and null IDs (fractional

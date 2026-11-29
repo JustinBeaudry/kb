@@ -53,6 +53,7 @@ func TestRemoteMCPCountsEachToolCallInTheAuditTrail(t *testing.T) {
 	// real service does for a missing capability.
 	mcpPost(e, toolCall("memory_fetch", `{"artifact_id":"a","locator":"l","mode":"working","project_id":"demo","task_id":"t"}`), nil)
 	mcpPost(e, toolCall("memory_search", `{"project_id":"demo","unexpected":1}`), nil)
+	mcpPost(e, toolCall("memory_search", `{"project_id":"demo","continuation":"forged"}`), nil)
 	mcpPost(e, toolCall("not_a_tool", `{"project_id":"demo"}`), nil)
 	mcpPost(e, `[`+toolCall("memory_orient", `{"project_id":"secret"}`)+`,`+strings.Replace(toolCall("memory_search", `{"project_id":"demo"}`), `"id":7`, `"id":8`, 1)+`]`, nil)
 
@@ -63,6 +64,8 @@ func TestRemoteMCPCountsEachToolCallInTheAuditTrail(t *testing.T) {
 		{{ClientID: "agent-a", Capability: "mcp:memory_status", Allowed: true}},
 		{{ClientID: "agent-a", ProjectID: "demo", Capability: "mcp:memory_fetch", Allowed: false}},
 		// Invalid arguments: the call did not run.
+		{{ClientID: "agent-a", ProjectID: "demo", Capability: "mcp:memory_search", Allowed: false}},
+		// A forged continuation is refused before any service runs.
 		{{ClientID: "agent-a", ProjectID: "demo", Capability: "mcp:memory_search", Allowed: false}},
 		// An unknown name is never written into the trail: that request
 		// recorded nothing at all, so it has no entry here.
