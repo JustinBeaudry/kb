@@ -87,7 +87,7 @@ test("login refuses what it cannot trust", async () => {
     const s = scripted(redirects);
     const result = await login(origin, "project:demo retrieval:read", deps(kb.fetcher, s));
     expect(result, name).toEqual({ ok: false, error: { code: code as "unavailable" } });
-    if (name === "token endpoint elsewhere") expect(kb.calls.every((c) => c.url.startsWith(origin))).toBe(true);
+    if (name === "token endpoint elsewhere") expect(kb.calls.every((c) => new URL(c.url).origin === origin)).toBe(true);
   }
   expect(await login("http://kb.example", "project:demo", deps(server().fetcher, scripted([])))).toEqual({ ok: false, error: { code: "invalid_input" } });
   expect(await login(origin, "project:demo\nx", deps(server().fetcher, scripted([])))).toEqual({ ok: false, error: { code: "invalid_input" } });

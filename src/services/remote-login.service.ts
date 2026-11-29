@@ -30,6 +30,15 @@ export function validScope(scope: string): boolean {
   return scope.length > 0 && scope.length <= 1024 && /^[A-Za-z0-9:_.-]+( [A-Za-z0-9:_.-]+)*$/.test(scope);
 }
 
+/** True when value is an absolute URL on origin under /oauth/, with no user info. */
+function onOrigin(value: unknown, origin: string): boolean {
+  if (typeof value !== "string") return false;
+  try {
+    const u = new URL(value);
+    return u.origin === origin && !u.username && !u.password && u.pathname.startsWith("/oauth/") && !u.hash;
+  } catch { return false; }
+}
+
 async function metadata(fetcher: Fetch, origin: string): Promise<{ authorize: string; token: string; register: string } | null> {
   try {
     const response = await fetcher(origin + "/.well-known/oauth-authorization-server", { redirect: "error", headers: { accept: "application/json" }, signal: AbortSignal.timeout(15_000) });
@@ -39,7 +48,7 @@ async function metadata(fetcher: Fetch, origin: string): Promise<{ authorize: st
     // origin the person named, so a tampered document cannot send the
     // code or the verifier elsewhere.
     const endpoints = [m.authorization_endpoint, m.token_endpoint, m.registration_endpoint];
-    if (m.issuer !== origin || endpoints.some((e) => typeof e !== "string" || !e.startsWith(origin + "/oauth/"))) return null;
+    if (m.issuer !== origin || endpoints.some((e) => !onOrigin(e, origin))) return null;
     if (!Array.isArray(m.code_challenge_methods_supported) || !m.code_challenge_methods_supported.includes("S256")) return null;
     return { authorize: m.authorization_endpoint as string, token: m.token_endpoint as string, register: m.registration_endpoint as string };
   } catch { return null; }
