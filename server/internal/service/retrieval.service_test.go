@@ -675,8 +675,9 @@ func TestSharedCandidatesFollowTheOwnersPolicy(t *testing.T) {
 			f.claims = []domain.ClaimRevision{
 				{ClaimID: "shared", Revision: "shared", Text: hostile, Scope: domain.Scope{ProjectID: "demo", TaskID: "elsewhere"}, Status: domain.ClaimCandidate, SubmittedBy: "other-agent"},
 				{ClaimID: "foreign", Revision: "foreign", Text: "another project", Scope: domain.Scope{ProjectID: "secret", TaskID: "elsewhere"}, Status: domain.ClaimCandidate},
+				{ClaimID: "observed", Revision: "observed", Text: "a task's verified observation", Scope: domain.Scope{ProjectID: "demo", TaskID: "elsewhere"}, Status: domain.ClaimVerified},
 			}
-			f.eligible["shared"], f.eligible["foreign"] = true, true
+			f.eligible["shared"], f.eligible["foreign"], f.eligible["observed"] = true, true, true
 			result, err := s.Retrieve(t.Context(), p, r)
 			if tc.err != nil {
 				assert.ErrorIs(t, err, tc.err)
@@ -689,7 +690,7 @@ func TestSharedCandidatesFollowTheOwnersPolicy(t *testing.T) {
 				return
 			}
 			assert.NotZero(t, f.sharedCalls)
-			require.Len(t, result.Chunks, 1, "sharing never crosses projects")
+			require.Len(t, result.Chunks, 1, "sharing covers candidates only and never crosses projects")
 			c := result.Chunks[0]
 			assert.Equal(t, "shared", c.Revision)
 			assert.Equal(t, domain.ClaimCandidate, c.ClaimStatus)

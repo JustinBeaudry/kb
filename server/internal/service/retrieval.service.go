@@ -363,11 +363,12 @@ func (s *RetrievalService) Retrieve(ctx context.Context, p domain.Principal, inp
 }
 
 // retrievalScope reports whether a claim belongs in this retrieval. Task
-// claims belong to their own task's working retrieval, and, when the project
-// shares candidates, to the project's orientation and evidence retrieval.
+// claims belong to their own task's working retrieval. When the project
+// shares candidates, task candidates (never task-verified observations) also
+// belong to the project's orientation and evidence retrieval.
 func retrievalScope(c domain.ClaimRevision, r domain.RetrievalRequest, shared bool) bool {
 	if c.Status == domain.ClaimCandidate || (c.Status == domain.ClaimVerified && c.Scope.TaskID != "") {
-		if shared && r.Mode != domain.RetrievalWorking {
+		if shared && r.Mode != domain.RetrievalWorking && c.Status == domain.ClaimCandidate {
 			return c.Scope.TaskID != "" && c.Scope.ProjectID == r.Scope.ProjectID
 		}
 		return r.Mode == domain.RetrievalWorking && r.Scope.TaskID != "" && c.Scope.ProjectID == r.Scope.ProjectID && c.Scope.TaskID == r.Scope.TaskID && (r.Scope.SessionID == "" || c.Scope.SessionID == r.Scope.SessionID)

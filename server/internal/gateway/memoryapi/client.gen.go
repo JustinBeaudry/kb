@@ -1113,8 +1113,11 @@ type Policy struct {
 	RawHistoryRetentionSeconds   int64    `json:"raw_history_retention_seconds"`
 
 	// Revision Nonempty opaque identifier. Never a database elementId.
-	Revision        OpaqueID `json:"revision"`
-	SpoolLimitBytes int64    `json:"spool_limit_bytes"`
+	Revision OpaqueID `json:"revision"`
+
+	// ShareCandidates True when the owner shares this project's task candidates with every app authorized for the project, labeled unverified. Omitted when false.
+	ShareCandidates *bool `json:"share_candidates,omitempty"`
+	SpoolLimitBytes int64 `json:"spool_limit_bytes"`
 }
 
 // PolicyInput defines model for PolicyInput.

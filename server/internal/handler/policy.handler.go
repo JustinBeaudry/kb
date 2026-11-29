@@ -20,5 +20,9 @@ func (h *IdentityHandler) GetPolicy(ctx context.Context, request GetPolicyReques
 	if err != nil {
 		return nil, err
 	}
-	return GetPolicy200JSONResponse{SchemaVersion: "3", Policy: Policy{Revision: p.Revision, Paused: p.Paused, ExcludedPaths: stringsAPI(p.ExcludedPaths), ExcludedFields: stringsAPI(p.ExcludedFields), AllowedModelRoutes: stringsAPI(p.AllowedModelRoutes), RawHistoryRetentionSeconds: int64(p.RawHistoryRetention / time.Second), InactiveTaskRetentionSeconds: int64(p.InactiveTaskRetention / time.Second), BackupRetentionSeconds: int64(p.BackupRetention / time.Second), SpoolLimitBytes: p.SpoolLimitBytes}}, nil
+	var share *bool
+	if p.ShareCandidates {
+		share = &p.ShareCandidates
+	}
+	return GetPolicy200JSONResponse{SchemaVersion: "3", Policy: Policy{ShareCandidates: share, Revision: p.Revision, Paused: p.Paused, ExcludedPaths: stringsAPI(p.ExcludedPaths), ExcludedFields: stringsAPI(p.ExcludedFields), AllowedModelRoutes: stringsAPI(p.AllowedModelRoutes), RawHistoryRetentionSeconds: int64(p.RawHistoryRetention / time.Second), InactiveTaskRetentionSeconds: int64(p.InactiveTaskRetention / time.Second), BackupRetentionSeconds: int64(p.BackupRetention / time.Second), SpoolLimitBytes: p.SpoolLimitBytes}}, nil
 }

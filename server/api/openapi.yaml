@@ -1686,6 +1686,10 @@
             "type": "integer",
             "format": "int64",
             "minimum": 0
+          },
+          "share_candidates": {
+            "type": "boolean",
+            "description": "True when the owner shares this project's task candidates with every app authorized for the project, labeled unverified. Omitted when false."
           }
         },
         "required": [

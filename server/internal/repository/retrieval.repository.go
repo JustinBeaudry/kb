@@ -291,7 +291,9 @@ func (r *RetrievalRepository) eligible(ctx context.Context, tx domain.Tx, p doma
 			}
 			// A project that shares candidates shows them to every principal
 			// authorized for it; otherwise only the task's owner sees them.
-			if !shared {
+			// Sharing covers candidates only: a task-verified observation
+			// stays with its task's owner either way.
+			if !shared || taskVerified {
 				if record.client != p.ClientID {
 					continue
 				}
