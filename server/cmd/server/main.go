@@ -218,7 +218,8 @@ func composeRuntime(ctx context.Context, cfg platform.Config, key []byte, object
 		return nil, err
 	}
 	access := service.NewAccessService(store, repository.NewAccessRepository(store), repository.NewIdentityRepository(store), time.Now, logger)
-	e, err := handler.NewServer(service.NewIdentityService(store, repository.NewIdentityRepository(store), gateway.NostrIdentity{}), capture, checkpoints, memory, retrieval, service.NewPolicyService(store, evidenceRepo, retrievalRepo), status, transfer, logger, handler.WithRemoteMCP(), handler.WithAccessAudit(access), handler.WithDecisions(service.NewDecisionService(store, repository.NewDecisionRepository(store), repository.NewVerificationRepository(store), evidenceRepo, repository.NewIdentityRepository(store), nil, gateway.NostrVerifier{}, time.Now)))
+	clips := service.NewClipService(store, repository.NewClipRepository(store), evidenceRepo, retrievalRepo, capture, objects, memory)
+	e, err := handler.NewServer(service.NewIdentityService(store, repository.NewIdentityRepository(store), gateway.NostrIdentity{}), capture, checkpoints, memory, retrieval, service.NewPolicyService(store, evidenceRepo, retrievalRepo), status, transfer, logger, handler.WithRemoteMCP(), handler.WithClips(clips), handler.WithAccessAudit(access), handler.WithDecisions(service.NewDecisionService(store, repository.NewDecisionRepository(store), repository.NewVerificationRepository(store), evidenceRepo, repository.NewIdentityRepository(store), nil, gateway.NostrVerifier{}, time.Now)))
 	if err != nil {
 		return nil, err
 	}

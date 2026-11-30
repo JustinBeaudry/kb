@@ -1,0 +1,54 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>KB Web Clipper</title>
+  <link rel="stylesheet" href="popup.css">
+  <script src="popup.js" type="module"></script>
+</head>
+<body>
+  <header class="header">
+    <img src="icons/icon-32.png" width="26" height="26" alt="">
+    <strong>KB Web Clipper</strong>
+    <button class="text-button" id="disconnect" type="button" hidden>Disconnect</button>
+  </header>
+  <main>
+    <p id="status" class="status" role="status" aria-live="polite">Checking connection…</p>
+    <section id="connection" hidden aria-label="Connect to KB">
+      <form id="connect">
+        <label for="origin">Remote KB origin</label>
+        <input id="origin" type="url" placeholder="https://kb.example.com" spellcheck="false" autocomplete="url" required>
+        <button class="primary" id="sign-in" type="submit">Sign in with OAuth</button>
+        <details id="bearer-mode">
+          <summary>Use enrolled bearer token</summary>
+          <label for="bearer">Loopback development bearer</label>
+          <input id="bearer" type="password" spellcheck="false" autocomplete="off">
+          <button id="connect-bearer" type="button">Connect with bearer</button>
+        </details>
+      </form>
+    </section>
+
+    <form id="clip" hidden>
+      <div class="page-header">
+        <h1 id="page-title"></h1>
+        <div id="mode" class="mode" role="group" aria-label="Capture range" hidden>
+          <button id="selection" type="button" aria-pressed="true">Selection</button>
+          <button id="full" type="button" aria-pressed="false">Full page</button>
+        </div>
+      </div>
+      <label for="project">Project</label>
+      <select id="project" required></select>
+      <label for="note">Ingestion note <span>(optional)</span></label>
+      <input id="note" type="text" placeholder="What matters here?">
+      <label for="markdown">Markdown</label>
+      <textarea id="markdown" aria-describedby="clip-bytes draft-status" spellcheck="false" required></textarea>
+      <p id="draft-status" class="status" role="status" aria-live="polite" hidden></p>
+      <footer>
+        <output id="clip-bytes" for="markdown"></output>
+        <button id="submit-clip" class="primary" type="submit">Clip to KB</button>
+      </footer>
+    </form>
+  </main>
+</body>
+</html>

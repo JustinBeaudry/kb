@@ -68,3 +68,19 @@ describe("portable workflow documentation contract", () => {
     expect(text).not.toContain("Novel insights get filed");
   });
 });
+
+describe("web clipper integration documentation", () => {
+  it("documents the CLI, separate collector and agent capabilities, and published MCP tools", () => {
+    const setup = read("integrations/chrome-clipper/README.md");
+    const cli = read("docs/integrations/remote.md");
+    const clients = read("docs/integrations/clients.md");
+    const schemas = read("integrations/function-tools/openai.json");
+    expect(setup).toContain("--capabilities policy:read,status:read,artifacts:write");
+    expect(cli).toContain("kb remote ingest-clips");
+    expect(cli).toContain("status:read retrieval:read evidence:read candidate:write");
+    for (const tool of ["memory_list_clips", "memory_read_clip", "memory_complete_clip"]) {
+      expect(clients).toContain(tool);
+      expect(schemas).toContain(`"name": "${tool}"`);
+    }
+  });
+});

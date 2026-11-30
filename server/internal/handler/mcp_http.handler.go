@@ -59,9 +59,10 @@ type remoteMCP struct {
 	server *MCPServer
 }
 
-func newRemoteMCP(retrieval RetrievalService, memory MemoryService, checkpoints CheckpointService, status StatusService) *remoteMCP {
+func newRemoteMCP(retrieval RetrievalService, memory MemoryService, checkpoints CheckpointService, status StatusService, clips ClipService) *remoteMCP {
 	tools := principalTools{retrieval: retrieval, memory: memory, checkpoints: checkpoints, status: status}
 	server := newMCPServer(tools, tools, tools, tools)
+	server.clips = clips
 	server.toolCalled = observeToolCall
 	return &remoteMCP{server: server}
 }

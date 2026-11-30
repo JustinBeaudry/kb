@@ -29,6 +29,12 @@ jobs:
         run: |
           bun -e 'if (process.platform !== "darwin" || process.arch !== "arm64") throw new Error("native capture qualification requires darwin/arm64");'
       - run: bun install --frozen-lockfile
+      - name: Install Chrome clipper dependencies
+        working-directory: integrations/chrome-clipper
+        run: bun install --frozen-lockfile
+      - name: Build Chrome clipper
+        working-directory: integrations/chrome-clipper
+        run: bun run build
       - name: Full TypeScript gate
         run: bun run lint && bunx tsc --project deploy/tsconfig.json --noEmit && bun run test
   qualify-server:

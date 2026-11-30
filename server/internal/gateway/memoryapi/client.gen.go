@@ -221,6 +221,72 @@ func (e ClientsResultSchemaVersion) Valid() bool {
 	}
 }
 
+// Defines values for ClipCompleteInputOutcome.
+const (
+	ClipCompleteInputOutcomeFailed   ClipCompleteInputOutcome = "failed"
+	ClipCompleteInputOutcomeIngested ClipCompleteInputOutcome = "ingested"
+	ClipCompleteInputOutcomeRetry    ClipCompleteInputOutcome = "retry"
+)
+
+// Valid indicates whether the value is a known member of the ClipCompleteInputOutcome enum.
+func (e ClipCompleteInputOutcome) Valid() bool {
+	switch e {
+	case ClipCompleteInputOutcomeFailed:
+		return true
+	case ClipCompleteInputOutcomeIngested:
+		return true
+	case ClipCompleteInputOutcomeRetry:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for ClipFailureCode.
+const (
+	ClipFailureCodeContentLimit      ClipFailureCode = "content_limit"
+	ClipFailureCodeInvalidOutput     ClipFailureCode = "invalid_output"
+	ClipFailureCodeSourceUnavailable ClipFailureCode = "source_unavailable"
+	ClipFailureCodeTimeout           ClipFailureCode = "timeout"
+)
+
+// Valid indicates whether the value is a known member of the ClipFailureCode enum.
+func (e ClipFailureCode) Valid() bool {
+	switch e {
+	case ClipFailureCodeContentLimit:
+		return true
+	case ClipFailureCodeInvalidOutput:
+		return true
+	case ClipFailureCodeSourceUnavailable:
+		return true
+	case ClipFailureCodeTimeout:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for ClipStatus.
+const (
+	ClipStatusFailed   ClipStatus = "failed"
+	ClipStatusIngested ClipStatus = "ingested"
+	ClipStatusPending  ClipStatus = "pending"
+)
+
+// Valid indicates whether the value is a known member of the ClipStatus enum.
+func (e ClipStatus) Valid() bool {
+	switch e {
+	case ClipStatusFailed:
+		return true
+	case ClipStatusIngested:
+		return true
+	case ClipStatusPending:
+		return true
+	default:
+		return false
+	}
+}
+
 // Defines values for Completeness.
 const (
 	CompletenessComplete Completeness = "complete"
@@ -909,6 +975,118 @@ type ClientsResult struct {
 // ClientsResultSchemaVersion defines model for ClientsResult.SchemaVersion.
 type ClientsResultSchemaVersion string
 
+// ClipCandidateReceipt defines model for ClipCandidateReceipt.
+type ClipCandidateReceipt struct {
+	// ClaimId Nonempty opaque identifier. Never a database elementId.
+	ClaimId OpaqueID `json:"claim_id"`
+
+	// Revision Nonempty opaque identifier. Never a database elementId.
+	Revision OpaqueID `json:"revision"`
+}
+
+// ClipCompleteInput defines model for ClipCompleteInput.
+type ClipCompleteInput struct {
+	Drafts *[]ClipDraft `json:"drafts,omitempty"`
+
+	// ExpectedRevision Nonempty opaque identifier. Never a database elementId.
+	ExpectedRevision OpaqueID                 `json:"expected_revision"`
+	FailureCode      *ClipFailureCode         `json:"failure_code,omitempty"`
+	Outcome          ClipCompleteInputOutcome `json:"outcome"`
+
+	// ProjectId Nonempty opaque identifier. Never a database elementId.
+	ProjectId *OpaqueID `json:"project_id,omitempty"`
+}
+
+// ClipCompleteInputOutcome defines model for ClipCompleteInput.Outcome.
+type ClipCompleteInputOutcome string
+
+// ClipCompleteResult defines model for ClipCompleteResult.
+type ClipCompleteResult struct {
+	Candidates []ClipCandidateReceipt `json:"candidates"`
+	Clip       ClipMetadata           `json:"clip"`
+}
+
+// ClipDraft defines model for ClipDraft.
+type ClipDraft struct {
+	EntityIds *[]OpaqueID `json:"entity_ids,omitempty"`
+	Kind      string      `json:"kind"`
+	Text      string      `json:"text"`
+}
+
+// ClipFailureCode defines model for ClipFailureCode.
+type ClipFailureCode string
+
+// ClipListResult defines model for ClipListResult.
+type ClipListResult struct {
+	After *string        `json:"after,omitempty"`
+	Clips []ClipMetadata `json:"clips"`
+}
+
+// ClipMetadata defines model for ClipMetadata.
+type ClipMetadata struct {
+	// ArtifactId Nonempty opaque identifier. Never a database elementId.
+	ArtifactId OpaqueID `json:"artifact_id"`
+	Attempts   int      `json:"attempts"`
+	Bytes      int      `json:"bytes"`
+
+	// ClipId Nonempty opaque identifier. Never a database elementId.
+	ClipId        OpaqueID         `json:"clip_id"`
+	CreatedAt     time.Time        `json:"created_at"`
+	Digest        string           `json:"digest"`
+	IngestionNote *string          `json:"ingestion_note,omitempty"`
+	LastErrorCode *ClipFailureCode `json:"last_error_code,omitempty"`
+
+	// ProjectId Nonempty opaque identifier. Never a database elementId.
+	ProjectId OpaqueID `json:"project_id"`
+
+	// Revision Nonempty opaque identifier. Never a database elementId.
+	Revision  OpaqueID   `json:"revision"`
+	SourceUrl string     `json:"source_url"`
+	Status    ClipStatus `json:"status"`
+
+	// TaskId Nonempty opaque identifier. Never a database elementId.
+	TaskId OpaqueID `json:"task_id"`
+	Title  string   `json:"title"`
+}
+
+// ClipReadResult defines model for ClipReadResult.
+type ClipReadResult struct {
+	Clip        ClipMetadata `json:"clip"`
+	MarkdownB64 *[]byte      `json:"markdown_b64,omitempty"`
+}
+
+// ClipStageInput defines model for ClipStageInput.
+type ClipStageInput struct {
+	Digest        string  `json:"digest"`
+	IngestionNote *string `json:"ingestion_note,omitempty"`
+	MarkdownB64   []byte  `json:"markdown_b64"`
+
+	// PolicyRevision Nonempty opaque identifier. Never a database elementId.
+	PolicyRevision OpaqueID `json:"policy_revision"`
+
+	// ProjectId Nonempty opaque identifier. Never a database elementId.
+	ProjectId *OpaqueID `json:"project_id,omitempty"`
+	SourceUrl string    `json:"source_url"`
+	Title     string    `json:"title"`
+}
+
+// ClipStageResult defines model for ClipStageResult.
+type ClipStageResult struct {
+	// ArtifactId Nonempty opaque identifier. Never a database elementId.
+	ArtifactId OpaqueID `json:"artifact_id"`
+
+	// ClipId Nonempty opaque identifier. Never a database elementId.
+	ClipId    OpaqueID   `json:"clip_id"`
+	Duplicate bool       `json:"duplicate"`
+	Status    ClipStatus `json:"status"`
+
+	// TaskId Nonempty opaque identifier. Never a database elementId.
+	TaskId OpaqueID `json:"task_id"`
+}
+
+// ClipStatus defines model for ClipStatus.
+type ClipStatus string
+
 // CompleteArtifactInput defines model for CompleteArtifactInput.
 type CompleteArtifactInput struct {
 	// Digest Content integrity digest; checked at the owning service boundary.
@@ -1326,6 +1504,20 @@ type VerificationOutcome string
 // WriteRevision Revision issued by a write. Never longer than the bound advertised as StatusResult.max_revision_bytes.
 type WriteRevision = string
 
+// ListClipsParams defines parameters for ListClips.
+type ListClipsParams struct {
+	ProjectId *OpaqueID   `form:"project_id,omitempty" json:"project_id,omitempty"`
+	Status    *ClipStatus `form:"status,omitempty" json:"status,omitempty"`
+	After     *string     `form:"after,omitempty" json:"after,omitempty"`
+	Limit     *int        `form:"limit,omitempty" json:"limit,omitempty"`
+}
+
+// FetchClipParams defines parameters for FetchClip.
+type FetchClipParams struct {
+	ProjectId    *OpaqueID `form:"project_id,omitempty" json:"project_id,omitempty"`
+	MetadataOnly *bool     `form:"metadata_only,omitempty" json:"metadata_only,omitempty"`
+}
+
 // FetchEvidenceParams defines parameters for FetchEvidence.
 type FetchEvidenceParams struct {
 	Locator     *string    `form:"locator,omitempty" json:"locator,omitempty"`
@@ -1365,6 +1557,12 @@ type PutCheckpointJSONRequestBody = CheckpointInput
 
 // EnrollClientJSONRequestBody defines body for EnrollClient for application/json ContentType.
 type EnrollClientJSONRequestBody = ClientInput
+
+// StageClipJSONRequestBody defines body for StageClip for application/json ContentType.
+type StageClipJSONRequestBody = ClipStageInput
+
+// CompleteClipJSONRequestBody defines body for CompleteClip for application/json ContentType.
+type CompleteClipJSONRequestBody = ClipCompleteInput
 
 // RespondDecisionJSONRequestBody defines body for RespondDecision for application/json ContentType.
 type RespondDecisionJSONRequestBody = DecisionReply
@@ -1509,6 +1707,28 @@ type ClientInterface interface {
 
 	// RevokeClient performs a POST /v1/clients/{id}:revoke (the `RevokeClient` operationId) request.
 	RevokeClient(ctx context.Context, id OpaqueID, reqEditors ...RequestEditorFn) (*http.Response, error)
+
+	// ListClips performs a GET /v1/clips (the `ListClips` operationId) request.
+	ListClips(ctx context.Context, params *ListClipsParams, reqEditors ...RequestEditorFn) (*http.Response, error)
+
+	// StageClipWithBody performs a POST /v1/clips (the `StageClip` operationId) request,
+	// with any type of body and a specified content type.
+	StageClipWithBody(ctx context.Context, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*http.Response, error)
+
+	// StageClip performs a POST /v1/clips (the `StageClip` operationId) request.
+	// Takes a body of the `application/json` content type.
+	StageClip(ctx context.Context, body StageClipJSONRequestBody, reqEditors ...RequestEditorFn) (*http.Response, error)
+
+	// FetchClip performs a GET /v1/clips/{id} (the `FetchClip` operationId) request.
+	FetchClip(ctx context.Context, id OpaqueID, params *FetchClipParams, reqEditors ...RequestEditorFn) (*http.Response, error)
+
+	// CompleteClipWithBody performs a POST /v1/clips/{id}:complete (the `CompleteClip` operationId) request,
+	// with any type of body and a specified content type.
+	CompleteClipWithBody(ctx context.Context, id OpaqueID, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*http.Response, error)
+
+	// CompleteClip performs a POST /v1/clips/{id}:complete (the `CompleteClip` operationId) request.
+	// Takes a body of the `application/json` content type.
+	CompleteClip(ctx context.Context, id OpaqueID, body CompleteClipJSONRequestBody, reqEditors ...RequestEditorFn) (*http.Response, error)
 
 	// RespondDecisionWithBody performs a POST /v1/decisions/{id}:respond (the `RespondDecision` operationId) request,
 	// with any type of body and a specified content type.
@@ -1749,6 +1969,88 @@ func (c *HTTPClient) EnrollClient(ctx context.Context, body EnrollClientJSONRequ
 // RevokeClient performs a POST /v1/clients/{id}:revoke (the `RevokeClient` operationId) request.
 func (c *HTTPClient) RevokeClient(ctx context.Context, id OpaqueID, reqEditors ...RequestEditorFn) (*http.Response, error) {
 	req, err := NewRevokeClientRequest(c.Server, id)
+	if err != nil {
+		return nil, err
+	}
+	req = req.WithContext(ctx)
+	if err := c.applyEditors(ctx, req, reqEditors); err != nil {
+		return nil, err
+	}
+	return c.Client.Do(req)
+}
+
+// ListClips performs a GET /v1/clips (the `ListClips` operationId) request.
+func (c *HTTPClient) ListClips(ctx context.Context, params *ListClipsParams, reqEditors ...RequestEditorFn) (*http.Response, error) {
+	req, err := NewListClipsRequest(c.Server, params)
+	if err != nil {
+		return nil, err
+	}
+	req = req.WithContext(ctx)
+	if err := c.applyEditors(ctx, req, reqEditors); err != nil {
+		return nil, err
+	}
+	return c.Client.Do(req)
+}
+
+// StageClipWithBody performs a POST /v1/clips (the `StageClip` operationId) request,
+// with any type of body and a specified content type.
+func (c *HTTPClient) StageClipWithBody(ctx context.Context, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*http.Response, error) {
+	req, err := NewStageClipRequestWithBody(c.Server, contentType, body)
+	if err != nil {
+		return nil, err
+	}
+	req = req.WithContext(ctx)
+	if err := c.applyEditors(ctx, req, reqEditors); err != nil {
+		return nil, err
+	}
+	return c.Client.Do(req)
+}
+
+// StageClip performs a POST /v1/clips (the `StageClip` operationId) request.
+// Takes a body of the `application/json` content type.
+func (c *HTTPClient) StageClip(ctx context.Context, body StageClipJSONRequestBody, reqEditors ...RequestEditorFn) (*http.Response, error) {
+	req, err := NewStageClipRequest(c.Server, body)
+	if err != nil {
+		return nil, err
+	}
+	req = req.WithContext(ctx)
+	if err := c.applyEditors(ctx, req, reqEditors); err != nil {
+		return nil, err
+	}
+	return c.Client.Do(req)
+}
+
+// FetchClip performs a GET /v1/clips/{id} (the `FetchClip` operationId) request.
+func (c *HTTPClient) FetchClip(ctx context.Context, id OpaqueID, params *FetchClipParams, reqEditors ...RequestEditorFn) (*http.Response, error) {
+	req, err := NewFetchClipRequest(c.Server, id, params)
+	if err != nil {
+		return nil, err
+	}
+	req = req.WithContext(ctx)
+	if err := c.applyEditors(ctx, req, reqEditors); err != nil {
+		return nil, err
+	}
+	return c.Client.Do(req)
+}
+
+// CompleteClipWithBody performs a POST /v1/clips/{id}:complete (the `CompleteClip` operationId) request,
+// with any type of body and a specified content type.
+func (c *HTTPClient) CompleteClipWithBody(ctx context.Context, id OpaqueID, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*http.Response, error) {
+	req, err := NewCompleteClipRequestWithBody(c.Server, id, contentType, body)
+	if err != nil {
+		return nil, err
+	}
+	req = req.WithContext(ctx)
+	if err := c.applyEditors(ctx, req, reqEditors); err != nil {
+		return nil, err
+	}
+	return c.Client.Do(req)
+}
+
+// CompleteClip performs a POST /v1/clips/{id}:complete (the `CompleteClip` operationId) request.
+// Takes a body of the `application/json` content type.
+func (c *HTTPClient) CompleteClip(ctx context.Context, id OpaqueID, body CompleteClipJSONRequestBody, reqEditors ...RequestEditorFn) (*http.Response, error) {
+	req, err := NewCompleteClipRequest(c.Server, id, body)
 	if err != nil {
 		return nil, err
 	}
@@ -2303,6 +2605,256 @@ func NewRevokeClientRequest(server string, id OpaqueID) (*http.Request, error) {
 	if err != nil {
 		return nil, err
 	}
+
+	return req, nil
+}
+
+// NewListClipsRequest constructs an http.Request for the ListClips method
+func NewListClipsRequest(server string, params *ListClipsParams) (*http.Request, error) {
+	var err error
+
+	serverURL, err := url.Parse(server)
+	if err != nil {
+		return nil, err
+	}
+
+	operationPath := fmt.Sprintf("/v1/clips")
+	if operationPath[0] == '/' {
+		operationPath = "." + operationPath
+	}
+
+	queryURL, err := serverURL.Parse(operationPath)
+	if err != nil {
+		return nil, err
+	}
+
+	if params != nil {
+		// queryValues collects non-styled parameters (passthrough, JSON)
+		// that are safe to round-trip through url.Values.Encode().
+		queryValues := queryURL.Query()
+		// rawQueryFragments collects pre-encoded query fragments from
+		// styled parameters, preserving literal commas as delimiters
+		// per the OpenAPI spec (e.g. "color=blue,black,brown").
+		var rawQueryFragments []string
+
+		if params.ProjectId != nil {
+
+			if queryFrag, err := runtime.StyleParamWithOptions("form", true, "project_id", *params.ProjectId, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationQuery, Type: "string", Format: ""}); err != nil {
+				return nil, err
+			} else {
+				for _, qp := range strings.Split(queryFrag, "&") {
+					rawQueryFragments = append(rawQueryFragments, qp)
+				}
+			}
+
+		}
+
+		if params.Status != nil {
+
+			if queryFrag, err := runtime.StyleParamWithOptions("form", true, "status", *params.Status, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationQuery, Type: "string", Format: ""}); err != nil {
+				return nil, err
+			} else {
+				for _, qp := range strings.Split(queryFrag, "&") {
+					rawQueryFragments = append(rawQueryFragments, qp)
+				}
+			}
+
+		}
+
+		if params.After != nil {
+
+			if queryFrag, err := runtime.StyleParamWithOptions("form", true, "after", *params.After, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationQuery, Type: "string", Format: ""}); err != nil {
+				return nil, err
+			} else {
+				for _, qp := range strings.Split(queryFrag, "&") {
+					rawQueryFragments = append(rawQueryFragments, qp)
+				}
+			}
+
+		}
+
+		if params.Limit != nil {
+
+			if queryFrag, err := runtime.StyleParamWithOptions("form", true, "limit", *params.Limit, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationQuery, Type: "integer", Format: ""}); err != nil {
+				return nil, err
+			} else {
+				for _, qp := range strings.Split(queryFrag, "&") {
+					rawQueryFragments = append(rawQueryFragments, qp)
+				}
+			}
+
+		}
+
+		if encoded := queryValues.Encode(); encoded != "" {
+			rawQueryFragments = append(rawQueryFragments, encoded)
+		}
+		queryURL.RawQuery = strings.Join(rawQueryFragments, "&")
+	}
+
+	req, err := http.NewRequest(http.MethodGet, queryURL.String(), nil)
+	if err != nil {
+		return nil, err
+	}
+
+	return req, nil
+}
+
+// NewStageClipRequest calls the generic StageClip builder with application/json body
+func NewStageClipRequest(server string, body StageClipJSONRequestBody) (*http.Request, error) {
+	var bodyReader io.Reader
+	buf, err := json.Marshal(body)
+	if err != nil {
+		return nil, err
+	}
+	bodyReader = bytes.NewReader(buf)
+	return NewStageClipRequestWithBody(server, "application/json", bodyReader)
+}
+
+// NewStageClipRequestWithBody constructs an http.Request for the StageClip method, with any body, and a specified content type
+func NewStageClipRequestWithBody(server string, contentType string, body io.Reader) (*http.Request, error) {
+	var err error
+
+	serverURL, err := url.Parse(server)
+	if err != nil {
+		return nil, err
+	}
+
+	operationPath := fmt.Sprintf("/v1/clips")
+	if operationPath[0] == '/' {
+		operationPath = "." + operationPath
+	}
+
+	queryURL, err := serverURL.Parse(operationPath)
+	if err != nil {
+		return nil, err
+	}
+
+	req, err := http.NewRequest(http.MethodPost, queryURL.String(), body)
+	if err != nil {
+		return nil, err
+	}
+
+	req.Header.Add("Content-Type", contentType)
+
+	return req, nil
+}
+
+// NewFetchClipRequest constructs an http.Request for the FetchClip method
+func NewFetchClipRequest(server string, id OpaqueID, params *FetchClipParams) (*http.Request, error) {
+	var err error
+
+	var pathParam0 string
+
+	pathParam0, err = runtime.StyleParamWithOptions("simple", false, "id", id, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationPath, Type: "string", Format: ""})
+	if err != nil {
+		return nil, err
+	}
+
+	serverURL, err := url.Parse(server)
+	if err != nil {
+		return nil, err
+	}
+
+	operationPath := fmt.Sprintf("/v1/clips/%s", pathParam0)
+	if operationPath[0] == '/' {
+		operationPath = "." + operationPath
+	}
+
+	queryURL, err := serverURL.Parse(operationPath)
+	if err != nil {
+		return nil, err
+	}
+
+	if params != nil {
+		// queryValues collects non-styled parameters (passthrough, JSON)
+		// that are safe to round-trip through url.Values.Encode().
+		queryValues := queryURL.Query()
+		// rawQueryFragments collects pre-encoded query fragments from
+		// styled parameters, preserving literal commas as delimiters
+		// per the OpenAPI spec (e.g. "color=blue,black,brown").
+		var rawQueryFragments []string
+
+		if params.ProjectId != nil {
+
+			if queryFrag, err := runtime.StyleParamWithOptions("form", true, "project_id", *params.ProjectId, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationQuery, Type: "string", Format: ""}); err != nil {
+				return nil, err
+			} else {
+				for _, qp := range strings.Split(queryFrag, "&") {
+					rawQueryFragments = append(rawQueryFragments, qp)
+				}
+			}
+
+		}
+
+		if params.MetadataOnly != nil {
+
+			if queryFrag, err := runtime.StyleParamWithOptions("form", true, "metadata_only", *params.MetadataOnly, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationQuery, Type: "boolean", Format: ""}); err != nil {
+				return nil, err
+			} else {
+				for _, qp := range strings.Split(queryFrag, "&") {
+					rawQueryFragments = append(rawQueryFragments, qp)
+				}
+			}
+
+		}
+
+		if encoded := queryValues.Encode(); encoded != "" {
+			rawQueryFragments = append(rawQueryFragments, encoded)
+		}
+		queryURL.RawQuery = strings.Join(rawQueryFragments, "&")
+	}
+
+	req, err := http.NewRequest(http.MethodGet, queryURL.String(), nil)
+	if err != nil {
+		return nil, err
+	}
+
+	return req, nil
+}
+
+// NewCompleteClipRequest calls the generic CompleteClip builder with application/json body
+func NewCompleteClipRequest(server string, id OpaqueID, body CompleteClipJSONRequestBody) (*http.Request, error) {
+	var bodyReader io.Reader
+	buf, err := json.Marshal(body)
+	if err != nil {
+		return nil, err
+	}
+	bodyReader = bytes.NewReader(buf)
+	return NewCompleteClipRequestWithBody(server, id, "application/json", bodyReader)
+}
+
+// NewCompleteClipRequestWithBody constructs an http.Request for the CompleteClip method, with any body, and a specified content type
+func NewCompleteClipRequestWithBody(server string, id OpaqueID, contentType string, body io.Reader) (*http.Request, error) {
+	var err error
+
+	var pathParam0 string
+
+	pathParam0, err = runtime.StyleParamWithOptions("simple", false, "id", id, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationPath, Type: "string", Format: ""})
+	if err != nil {
+		return nil, err
+	}
+
+	serverURL, err := url.Parse(server)
+	if err != nil {
+		return nil, err
+	}
+
+	operationPath := fmt.Sprintf("/v1/clips/%s:complete", pathParam0)
+	if operationPath[0] == '/' {
+		operationPath = "." + operationPath
+	}
+
+	queryURL, err := serverURL.Parse(operationPath)
+	if err != nil {
+		return nil, err
+	}
+
+	req, err := http.NewRequest(http.MethodPost, queryURL.String(), body)
+	if err != nil {
+		return nil, err
+	}
+
+	req.Header.Add("Content-Type", contentType)
 
 	return req, nil
 }
@@ -2928,6 +3480,36 @@ type ClientWithResponsesInterface interface {
 	// Returns a wrapper object for the known response body format(s).
 	RevokeClientWithResponse(ctx context.Context, id OpaqueID, reqEditors ...RequestEditorFn) (*RevokeClientResponse, error)
 
+	// ListClipsWithResponse performs a GET /v1/clips (the `ListClips` operationId) request.
+	//
+	// Returns a wrapper object for the known response body format(s).
+	ListClipsWithResponse(ctx context.Context, params *ListClipsParams, reqEditors ...RequestEditorFn) (*ListClipsResponse, error)
+
+	// StageClipWithBodyWithResponse performs a POST /v1/clips (the `StageClip` operationId) request,
+	// with any type of body and a specified content type.
+	//
+	// Returns a wrapper object for the known response body format(s).
+	StageClipWithBodyWithResponse(ctx context.Context, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*StageClipResponse, error)
+
+	// StageClipWithResponse performs a POST /v1/clips (the `StageClip` operationId) request.
+	// Takes a body of the `application/json` content type, and returns a wrapper object for the known response body format(s).
+	StageClipWithResponse(ctx context.Context, body StageClipJSONRequestBody, reqEditors ...RequestEditorFn) (*StageClipResponse, error)
+
+	// FetchClipWithResponse performs a GET /v1/clips/{id} (the `FetchClip` operationId) request.
+	//
+	// Returns a wrapper object for the known response body format(s).
+	FetchClipWithResponse(ctx context.Context, id OpaqueID, params *FetchClipParams, reqEditors ...RequestEditorFn) (*FetchClipResponse, error)
+
+	// CompleteClipWithBodyWithResponse performs a POST /v1/clips/{id}:complete (the `CompleteClip` operationId) request,
+	// with any type of body and a specified content type.
+	//
+	// Returns a wrapper object for the known response body format(s).
+	CompleteClipWithBodyWithResponse(ctx context.Context, id OpaqueID, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*CompleteClipResponse, error)
+
+	// CompleteClipWithResponse performs a POST /v1/clips/{id}:complete (the `CompleteClip` operationId) request.
+	// Takes a body of the `application/json` content type, and returns a wrapper object for the known response body format(s).
+	CompleteClipWithResponse(ctx context.Context, id OpaqueID, body CompleteClipJSONRequestBody, reqEditors ...RequestEditorFn) (*CompleteClipResponse, error)
+
 	// RespondDecisionWithBodyWithResponse performs a POST /v1/decisions/{id}:respond (the `RespondDecision` operationId) request,
 	// with any type of body and a specified content type.
 	//
@@ -3396,6 +3978,198 @@ func (r RevokeClientResponse) StatusCode() int {
 
 // ContentType is a convenience method to retrieve the Content-Type value from the HTTP response headers
 func (r RevokeClientResponse) ContentType() string {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.Header.Get("Content-Type")
+	}
+	return ""
+}
+
+type ListClipsResponse struct {
+	Body         []byte
+	HTTPResponse *http.Response
+	// JSON200 the response for an HTTP 200 `application/json` response
+	JSON200 *ClipListResult
+	// ApplicationproblemJSONDefault the response for an HTTP default `application/problem+json` response
+	ApplicationproblemJSONDefault *Problem
+}
+
+// GetJSON200 returns the response for an HTTP 200 `application/json` response
+func (r ListClipsResponse) GetJSON200() *ClipListResult {
+	return r.JSON200
+}
+
+// GetApplicationproblemJSONDefault returns the response for an HTTP default `application/problem+json` response
+func (r ListClipsResponse) GetApplicationproblemJSONDefault() *Problem {
+	return r.ApplicationproblemJSONDefault
+}
+
+// GetBody returns the raw response body bytes
+func (r ListClipsResponse) GetBody() []byte {
+	return r.Body
+}
+
+// Status returns HTTPResponse.Status
+func (r ListClipsResponse) Status() string {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.Status
+	}
+	return http.StatusText(0)
+}
+
+// StatusCode returns HTTPResponse.StatusCode
+func (r ListClipsResponse) StatusCode() int {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.StatusCode
+	}
+	return 0
+}
+
+// ContentType is a convenience method to retrieve the Content-Type value from the HTTP response headers
+func (r ListClipsResponse) ContentType() string {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.Header.Get("Content-Type")
+	}
+	return ""
+}
+
+type StageClipResponse struct {
+	Body         []byte
+	HTTPResponse *http.Response
+	// JSON201 the response for an HTTP 201 `application/json` response
+	JSON201 *ClipStageResult
+	// ApplicationproblemJSONDefault the response for an HTTP default `application/problem+json` response
+	ApplicationproblemJSONDefault *Problem
+}
+
+// GetJSON201 returns the response for an HTTP 201 `application/json` response
+func (r StageClipResponse) GetJSON201() *ClipStageResult {
+	return r.JSON201
+}
+
+// GetApplicationproblemJSONDefault returns the response for an HTTP default `application/problem+json` response
+func (r StageClipResponse) GetApplicationproblemJSONDefault() *Problem {
+	return r.ApplicationproblemJSONDefault
+}
+
+// GetBody returns the raw response body bytes
+func (r StageClipResponse) GetBody() []byte {
+	return r.Body
+}
+
+// Status returns HTTPResponse.Status
+func (r StageClipResponse) Status() string {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.Status
+	}
+	return http.StatusText(0)
+}
+
+// StatusCode returns HTTPResponse.StatusCode
+func (r StageClipResponse) StatusCode() int {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.StatusCode
+	}
+	return 0
+}
+
+// ContentType is a convenience method to retrieve the Content-Type value from the HTTP response headers
+func (r StageClipResponse) ContentType() string {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.Header.Get("Content-Type")
+	}
+	return ""
+}
+
+type FetchClipResponse struct {
+	Body         []byte
+	HTTPResponse *http.Response
+	// JSON200 the response for an HTTP 200 `application/json` response
+	JSON200 *ClipReadResult
+	// ApplicationproblemJSONDefault the response for an HTTP default `application/problem+json` response
+	ApplicationproblemJSONDefault *Problem
+}
+
+// GetJSON200 returns the response for an HTTP 200 `application/json` response
+func (r FetchClipResponse) GetJSON200() *ClipReadResult {
+	return r.JSON200
+}
+
+// GetApplicationproblemJSONDefault returns the response for an HTTP default `application/problem+json` response
+func (r FetchClipResponse) GetApplicationproblemJSONDefault() *Problem {
+	return r.ApplicationproblemJSONDefault
+}
+
+// GetBody returns the raw response body bytes
+func (r FetchClipResponse) GetBody() []byte {
+	return r.Body
+}
+
+// Status returns HTTPResponse.Status
+func (r FetchClipResponse) Status() string {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.Status
+	}
+	return http.StatusText(0)
+}
+
+// StatusCode returns HTTPResponse.StatusCode
+func (r FetchClipResponse) StatusCode() int {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.StatusCode
+	}
+	return 0
+}
+
+// ContentType is a convenience method to retrieve the Content-Type value from the HTTP response headers
+func (r FetchClipResponse) ContentType() string {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.Header.Get("Content-Type")
+	}
+	return ""
+}
+
+type CompleteClipResponse struct {
+	Body         []byte
+	HTTPResponse *http.Response
+	// JSON200 the response for an HTTP 200 `application/json` response
+	JSON200 *ClipCompleteResult
+	// ApplicationproblemJSONDefault the response for an HTTP default `application/problem+json` response
+	ApplicationproblemJSONDefault *Problem
+}
+
+// GetJSON200 returns the response for an HTTP 200 `application/json` response
+func (r CompleteClipResponse) GetJSON200() *ClipCompleteResult {
+	return r.JSON200
+}
+
+// GetApplicationproblemJSONDefault returns the response for an HTTP default `application/problem+json` response
+func (r CompleteClipResponse) GetApplicationproblemJSONDefault() *Problem {
+	return r.ApplicationproblemJSONDefault
+}
+
+// GetBody returns the raw response body bytes
+func (r CompleteClipResponse) GetBody() []byte {
+	return r.Body
+}
+
+// Status returns HTTPResponse.Status
+func (r CompleteClipResponse) Status() string {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.Status
+	}
+	return http.StatusText(0)
+}
+
+// StatusCode returns HTTPResponse.StatusCode
+func (r CompleteClipResponse) StatusCode() int {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.StatusCode
+	}
+	return 0
+}
+
+// ContentType is a convenience method to retrieve the Content-Type value from the HTTP response headers
+func (r CompleteClipResponse) ContentType() string {
 	if r.HTTPResponse != nil {
 		return r.HTTPResponse.Header.Get("Content-Type")
 	}
@@ -4025,6 +4799,72 @@ func (c *ClientWithResponses) RevokeClientWithResponse(ctx context.Context, id O
 	return ParseRevokeClientResponse(rsp)
 }
 
+// ListClipsWithResponse performs a GET /v1/clips (the `ListClips` operationId) request.
+//
+// Returns a wrapper object for the known response body format(s).
+func (c *ClientWithResponses) ListClipsWithResponse(ctx context.Context, params *ListClipsParams, reqEditors ...RequestEditorFn) (*ListClipsResponse, error) {
+	rsp, err := c.ListClips(ctx, params, reqEditors...)
+	if err != nil {
+		return nil, err
+	}
+	return ParseListClipsResponse(rsp)
+}
+
+// StageClipWithBodyWithResponse performs a POST /v1/clips (the `StageClip` operationId) request,
+// with any type of body and a specified content type.
+//
+// Returns a wrapper object for the known response body format(s).
+func (c *ClientWithResponses) StageClipWithBodyWithResponse(ctx context.Context, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*StageClipResponse, error) {
+	rsp, err := c.StageClipWithBody(ctx, contentType, body, reqEditors...)
+	if err != nil {
+		return nil, err
+	}
+	return ParseStageClipResponse(rsp)
+}
+
+// StageClipWithResponse performs a POST /v1/clips (the `StageClip` operationId) request.
+// Takes a body of the `application/json` content type, and returns a wrapper object for the known response body format(s).
+func (c *ClientWithResponses) StageClipWithResponse(ctx context.Context, body StageClipJSONRequestBody, reqEditors ...RequestEditorFn) (*StageClipResponse, error) {
+	rsp, err := c.StageClip(ctx, body, reqEditors...)
+	if err != nil {
+		return nil, err
+	}
+	return ParseStageClipResponse(rsp)
+}
+
+// FetchClipWithResponse performs a GET /v1/clips/{id} (the `FetchClip` operationId) request.
+//
+// Returns a wrapper object for the known response body format(s).
+func (c *ClientWithResponses) FetchClipWithResponse(ctx context.Context, id OpaqueID, params *FetchClipParams, reqEditors ...RequestEditorFn) (*FetchClipResponse, error) {
+	rsp, err := c.FetchClip(ctx, id, params, reqEditors...)
+	if err != nil {
+		return nil, err
+	}
+	return ParseFetchClipResponse(rsp)
+}
+
+// CompleteClipWithBodyWithResponse performs a POST /v1/clips/{id}:complete (the `CompleteClip` operationId) request,
+// with any type of body and a specified content type.
+//
+// Returns a wrapper object for the known response body format(s).
+func (c *ClientWithResponses) CompleteClipWithBodyWithResponse(ctx context.Context, id OpaqueID, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*CompleteClipResponse, error) {
+	rsp, err := c.CompleteClipWithBody(ctx, id, contentType, body, reqEditors...)
+	if err != nil {
+		return nil, err
+	}
+	return ParseCompleteClipResponse(rsp)
+}
+
+// CompleteClipWithResponse performs a POST /v1/clips/{id}:complete (the `CompleteClip` operationId) request.
+// Takes a body of the `application/json` content type, and returns a wrapper object for the known response body format(s).
+func (c *ClientWithResponses) CompleteClipWithResponse(ctx context.Context, id OpaqueID, body CompleteClipJSONRequestBody, reqEditors ...RequestEditorFn) (*CompleteClipResponse, error) {
+	rsp, err := c.CompleteClip(ctx, id, body, reqEditors...)
+	if err != nil {
+		return nil, err
+	}
+	return ParseCompleteClipResponse(rsp)
+}
+
 // RespondDecisionWithBodyWithResponse performs a POST /v1/decisions/{id}:respond (the `RespondDecision` operationId) request,
 // with any type of body and a specified content type.
 //
@@ -4463,6 +5303,138 @@ func ParseRevokeClientResponse(rsp *http.Response) (*RevokeClientResponse, error
 	switch {
 	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 200:
 		var dest ReceiptResult
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON200 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && true:
+		var dest Problem
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.ApplicationproblemJSONDefault = &dest
+
+	}
+
+	return response, nil
+}
+
+// ParseListClipsResponse parses an HTTP response from a ListClipsWithResponse call
+func ParseListClipsResponse(rsp *http.Response) (*ListClipsResponse, error) {
+	bodyBytes, err := io.ReadAll(rsp.Body)
+	defer func() { _ = rsp.Body.Close() }()
+	if err != nil {
+		return nil, err
+	}
+
+	response := &ListClipsResponse{
+		Body:         bodyBytes,
+		HTTPResponse: rsp,
+	}
+
+	switch {
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 200:
+		var dest ClipListResult
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON200 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && true:
+		var dest Problem
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.ApplicationproblemJSONDefault = &dest
+
+	}
+
+	return response, nil
+}
+
+// ParseStageClipResponse parses an HTTP response from a StageClipWithResponse call
+func ParseStageClipResponse(rsp *http.Response) (*StageClipResponse, error) {
+	bodyBytes, err := io.ReadAll(rsp.Body)
+	defer func() { _ = rsp.Body.Close() }()
+	if err != nil {
+		return nil, err
+	}
+
+	response := &StageClipResponse{
+		Body:         bodyBytes,
+		HTTPResponse: rsp,
+	}
+
+	switch {
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 201:
+		var dest ClipStageResult
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON201 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && true:
+		var dest Problem
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.ApplicationproblemJSONDefault = &dest
+
+	}
+
+	return response, nil
+}
+
+// ParseFetchClipResponse parses an HTTP response from a FetchClipWithResponse call
+func ParseFetchClipResponse(rsp *http.Response) (*FetchClipResponse, error) {
+	bodyBytes, err := io.ReadAll(rsp.Body)
+	defer func() { _ = rsp.Body.Close() }()
+	if err != nil {
+		return nil, err
+	}
+
+	response := &FetchClipResponse{
+		Body:         bodyBytes,
+		HTTPResponse: rsp,
+	}
+
+	switch {
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 200:
+		var dest ClipReadResult
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON200 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && true:
+		var dest Problem
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.ApplicationproblemJSONDefault = &dest
+
+	}
+
+	return response, nil
+}
+
+// ParseCompleteClipResponse parses an HTTP response from a CompleteClipWithResponse call
+func ParseCompleteClipResponse(rsp *http.Response) (*CompleteClipResponse, error) {
+	bodyBytes, err := io.ReadAll(rsp.Body)
+	defer func() { _ = rsp.Body.Close() }()
+	if err != nil {
+		return nil, err
+	}
+
+	response := &CompleteClipResponse{
+		Body:         bodyBytes,
+		HTTPResponse: rsp,
+	}
+
+	switch {
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 200:
+		var dest ClipCompleteResult
 		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
 			return nil, err
 		}

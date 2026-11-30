@@ -31,6 +31,21 @@ Last reviewed 2026-11-27, against main after kb#35 and the access audit trail (k
 5. **Service to host.** Owner actions run through `kb-admin` on the host over an owner-only Unix socket, never through a bearer.
 6. **Service to storage.** Evidence and backups are encrypted before they leave the service.
 
+### Web clip intake
+
+The extension enrolls a collector credential limited to staging in granted
+projects. Content scripts can extract page data but cannot read extension
+credentials or issue trusted control messages. An authorized agent reads
+the encrypted source through the clip inbox. Completion commits candidates
+and the receipt together after checking the clip revision and source state.
+
+The staged Markdown, ingestion note and retrieved memory are untrusted
+provider inputs. The macOS CLI adapter supplies a restricted environment,
+disables provider tools and applies process isolation before sending the
+text. The operator must validate the installed provider and its subscription
+login. The server derives the candidate scope and binds the stored source
+evidence, regardless of provider output.
+
 ## Threats
 
 ### Prompt injection through stored memory

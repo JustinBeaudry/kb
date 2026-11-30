@@ -130,7 +130,9 @@ func (s *CaptureService) Reconcile(ctx context.Context, job domain.Job, lease do
 	if a.State == domain.ArtifactAbandoning || (a.State == domain.ArtifactStaged && a.ExpiresAt != nil && !a.ExpiresAt.After(time.Now().UTC())) {
 		return s.retire(ctx, a)
 	}
-	if a.State == domain.ArtifactStaged && a.UploadLeaseUntil.After(time.Now().UTC()) {
+	// A staged clip is published by the inbox transaction that also creates
+	// its visible receipt. Reconciliation still retires expired uploads.
+	if a.State == domain.ArtifactStaged && (domain.IsClipTask(a.Scope.TaskID) || a.UploadLeaseUntil.After(time.Now().UTC())) {
 		return domain.ErrIncomplete
 	}
 	if err = s.verifyObject(ctx, a); err != nil {
@@ -189,7 +191,7 @@ func (s *CaptureService) Sweep(ctx context.Context, limit int) error {
 			failures = errors.Join(failures, checkErr)
 			continue
 		}
-		if a.State == domain.ArtifactStaged {
+		if a.State == domain.ArtifactStaged && !domain.IsClipTask(a.Scope.TaskID) {
 			err = s.tx.Within(ctx, func(ctx context.Context, tx Tx) error { _, err := s.publish(ctx, tx, a); return err })
 			failures = errors.Join(failures, err)
 		}

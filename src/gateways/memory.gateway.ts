@@ -73,21 +73,37 @@ function passageOffset(cursor: string): number | null {
     return payload.o;
   } catch { return null; }
 }
+type MemoryRequestOptions = {
+  signal?: AbortSignal;
+  waitForAdmission?: (ms: number) => Promise<void>;
+};
+
 export class HTTPMemoryGateway implements MemoryGateway {
   private readonly origin: string;
-  constructor(origin: string, private readonly token: string, private readonly send: typeof fetch = fetch) {
+  constructor(origin: string, private readonly token: string, private readonly send: typeof fetch = fetch, private readonly options: MemoryRequestOptions = {}) {
     const normalized = canonicalOrigin(origin);
     if (!normalized || !validBearer(token)) throw Error("invalid configuration");
     this.origin = normalized;
   }
   private async request(path: string, body: OrientInput | SearchInput | undefined, budget: number): Promise<RemoteResult<unknown>> {
     try {
-      const response = await this.send(this.origin + path, {
-        method: body === undefined ? "GET" : "POST",
-        headers: { Authorization: `Bearer ${this.token}`, "Content-Type": "application/json", "X-Request-Id": randomUUID() },
-        body: body === undefined ? undefined : JSON.stringify(body),
-        redirect: "error", signal: AbortSignal.timeout(20_000),
-      });
+      const payload = body === undefined ? undefined : JSON.stringify(body);
+      const { signal, waitForAdmission } = this.options;
+      let response: Response;
+      for (let attempt = 0; ; attempt++) {
+        const timeout = AbortSignal.timeout(20_000);
+        response = await this.send(this.origin + path, {
+          method: body === undefined ? "GET" : "POST",
+          headers: { Authorization: `Bearer ${this.token}`, "Content-Type": "application/json", "X-Request-Id": randomUUID() },
+          body: payload,
+          redirect: "error", signal: signal ? AbortSignal.any([signal, timeout]) : timeout,
+        });
+        if (!waitForAdmission || attempt + 1 === TRANSFER_ATTEMPTS) break;
+        const delay = retryWaitMs(response, attempt);
+        if (delay === undefined) break;
+        await response.body?.cancel().catch(() => undefined);
+        await waitForAdmission(delay);
+      }
       if (response.status >= 300 && response.status < 400) return fail("unavailable");
       if (response.status === 200) return { ok: true, value: await readJSON(response, budget) };
       let code: string | undefined, field: string | undefined;

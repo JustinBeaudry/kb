@@ -36,6 +36,7 @@ type IdentityHandler struct {
 	status      StatusService
 	transfer    TransferService
 	decisions   DecisionService
+	clips       ClipService
 	remoteMCP   bool
 	access      AccessRecorder
 }
@@ -79,6 +80,10 @@ func configuredServer(identity IdentityService, capture CaptureService, checkpoi
 		if he, ok := err.(*echo.HTTPError); ok && he.Code == 413 {
 			action := "Limit request bodies to 65536 bytes."
 			switch c.Path() {
+			case "/v1/clips":
+				action = "Limit clip Markdown to 8388608 decoded bytes."
+			case "/v1/clips/:id\\:complete":
+				action = "Limit clip completion frames to 524288 bytes."
 			case "/v1/artifacts":
 				action = "Split evidence into chunks of at most 8388608 decoded bytes."
 			case "/v1/candidates", RemoteMCPPath:
@@ -94,11 +99,21 @@ func configuredServer(identity IdentityService, capture CaptureService, checkpoi
 		return domain.ErrUnavailable
 	}}), func(next echo.HandlerFunc) echo.HandlerFunc {
 		small := middleware.BodyLimit("64K")(next)
+		clipStage := middleware.BodyLimit(strconv.Itoa(domain.MaxClipStageWireBytes))(next)
+		clipComplete := middleware.BodyLimit(strconv.Itoa(domain.MaxClipCompleteWireBytes))(next)
 		artifact := middleware.BodyLimit("11206656")(next)
 		// A claim's text may be a whole note (domain.MaxClaimTextBytes), with
 		// room for JSON escaping and the rest of the request.
 		note := middleware.BodyLimit(strconv.Itoa(domain.MaxNoteWireBytes))(next)
 		return func(c echo.Context) error {
+			if impl.clips != nil && c.Request().Method == "POST" {
+				switch c.Path() {
+				case "/v1/clips":
+					return clipStage(c)
+				case "/v1/clips/:id\\:complete":
+					return clipComplete(c)
+				}
+			}
 			if capture != nil && c.Request().Method == "POST" && c.Path() == "/v1/artifacts" {
 				return artifact(c)
 			}
@@ -127,6 +142,12 @@ func configuredServer(identity IdentityService, capture CaptureService, checkpoi
 	e.POST("/v1/clients", wrapper.EnrollClient, Capability("clients:manage", nil))
 	e.POST("/v1/clients/:id\\:revoke", wrapper.RevokeClient, Capability("clients:manage", nil))
 	e.GET("/v1/status", wrapper.GetStatus, Capability("status:read", nil))
+	if impl.clips != nil {
+		e.POST("/v1/clips", wrapper.StageClip)
+		e.GET("/v1/clips", wrapper.ListClips)
+		e.GET("/v1/clips/:id", wrapper.FetchClip)
+		e.POST("/v1/clips/:id\\:complete", wrapper.CompleteClip)
+	}
 	if capture != nil {
 		e.POST("/v1/artifacts", wrapper.StageArtifact)
 		e.POST("/v1/artifacts/:id\\:complete", wrapper.CompleteArtifact)
@@ -151,7 +172,7 @@ func configuredServer(identity IdentityService, capture CaptureService, checkpoi
 		e.POST("/v1/exports", wrapper.ExportMemory)
 	}
 	if impl.remoteMCP && retrieval != nil && memory != nil && checkpoints != nil && status != nil {
-		newRemoteMCP(retrieval, memory, checkpoints, status).register(e)
+		newRemoteMCP(retrieval, memory, checkpoints, status, impl.clips).register(e)
 	}
 	e.Any("/*", func(c echo.Context) error { return problem(c, domain.ErrUnavailable) })
 	return e, nil

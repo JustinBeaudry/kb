@@ -29,7 +29,7 @@
     "dev": "bun run src/cli.ts",
     "test": "bun test",
     "eval": "bun evals/run.ts",
-    "lint": "bunx tsc --noEmit"
+    "lint": "bunx tsc --noEmit && bunx tsc --project integrations/chrome-clipper/tsconfig.json --noEmit"
   },
   "dependencies": {
     "citty": "^0.2.2",

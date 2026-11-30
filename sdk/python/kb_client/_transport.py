@@ -6,6 +6,7 @@ import re
 import urllib.error
 import urllib.parse
 import urllib.request
+from collections.abc import Mapping
 from dataclasses import dataclass
 from typing import Any
 
@@ -40,11 +41,7 @@ def canonical_origin(value: str) -> str | None:
     if u.username or u.password or u.query or u.fragment or u.path not in ("", "/") or not u.hostname:
         return None
     host = u.hostname
-    if u.scheme == "https":
-        pass
-    elif u.scheme == "http" and host in ("127.0.0.1", "::1"):
-        pass
-    else:
+    if not (u.scheme == "https" or (u.scheme == "http" and host in ("127.0.0.1", "::1"))):
         return None
     netloc = f"[{host}]" if ":" in host else host
     if port is not None and not (u.scheme == "https" and port == 443) and not (u.scheme == "http" and port == 80):
@@ -68,7 +65,9 @@ class KBClientOptions:
 
 
 class _NoRedirect(urllib.request.HTTPRedirectHandler):
-    def redirect_request(self, req, fp, code, msg, headers, newurl):  # noqa: ANN001
+    def redirect_request(
+        self, req: object, fp: object, code: int, msg: str, headers: object, newurl: str,
+    ) -> None:
         # Refused rather than followed, so the bearer only ever goes to the configured origin.
         return None
 
@@ -84,7 +83,7 @@ class Transport:
         self._options = options
         self._opener = urllib.request.build_opener(_NoRedirect)
 
-    def request(self, method: str, path: str, body: Any, query: dict[str, Any] | None) -> Any:
+    def request(self, method: str, path: str, body: Any, query: Mapping[str, object] | None) -> object:
         url = self._origin + path
         params = {k: (str(v).lower() if isinstance(v, bool) else str(v)) for k, v in (query or {}).items() if v is not None}
         if params:
@@ -123,7 +122,11 @@ class Transport:
 
 def _problem(status: int, value: Any) -> KBError:
     p = value if isinstance(value, dict) else {}
-    text = lambda k: p[k] if isinstance(p.get(k), str) else None  # noqa: E731
+
+    def text(key: str) -> str | None:
+        entry = p.get(key)
+        return entry if isinstance(entry, str) else None
+
     retry = p.get("retry_after_seconds")
     return KBError(status, text("code") or f"http_{status}", action=text("action"), field=text("field"),
                    request_id=text("request_id"), retry_after_seconds=retry if isinstance(retry, int) else None)

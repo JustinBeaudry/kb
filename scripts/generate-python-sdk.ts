@@ -91,10 +91,11 @@ export function generatePython(spec: Spec): string {
       const result = (ok && refName(op.responses[ok]?.content?.["application/json"]?.schema)) || "None";
       const args = ["self", ...pathParams.map((p) => `${p}: str`), ...(body ? [`body: ${body}`] : []), ...(query.length ? [`query: ${pascal(op.operationId)}Query | None = None`] : [])];
       const urlPath = pathParams.reduce((acc, p) => acc.replace(`{${p}}`, `" + _segment(${p}) + "`), py(path)).replace(/ \+ ""$/, "");
+      const call = `self._transport.request(${py(method.toUpperCase())}, ${urlPath}, ${body ? "body" : "None"}, ${query.length ? "query" : "None"})`;
       methods.push(
         `    def ${snake(op.operationId)}(${args.join(", ")}) -> ${result}:\n` +
           `        """${method.toUpperCase()} ${path}"""\n` +
-          `        return self._transport.request(${py(method.toUpperCase())}, ${urlPath}, ${body ? "body" : "None"}, ${query.length ? "query" : "None"})`,
+          (result === "None" ? `        ${call}\n        return None` : `        return cast(${result}, ${call})`),
       );
     }
   }
@@ -103,7 +104,7 @@ export function generatePython(spec: Spec): string {
     `# ${spec.info.title} ${spec.info.version}.`,
     "from __future__ import annotations",
     "",
-    "from typing import Any, Literal, Required, TypedDict",
+    `from typing import ${blocks.some((block) => /\bAny\b/.test(block)) ? "Any, " : ""}Literal, Required, TypedDict, cast`,
     "",
     "from ._transport import KBClientOptions, Transport, _segment",
     "",

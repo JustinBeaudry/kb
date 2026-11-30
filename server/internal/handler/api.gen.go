@@ -225,6 +225,72 @@ func (e ClientsResultSchemaVersion) Valid() bool {
 	}
 }
 
+// Defines values for ClipCompleteInputOutcome.
+const (
+	ClipCompleteInputOutcomeFailed   ClipCompleteInputOutcome = "failed"
+	ClipCompleteInputOutcomeIngested ClipCompleteInputOutcome = "ingested"
+	ClipCompleteInputOutcomeRetry    ClipCompleteInputOutcome = "retry"
+)
+
+// Valid indicates whether the value is a known member of the ClipCompleteInputOutcome enum.
+func (e ClipCompleteInputOutcome) Valid() bool {
+	switch e {
+	case ClipCompleteInputOutcomeFailed:
+		return true
+	case ClipCompleteInputOutcomeIngested:
+		return true
+	case ClipCompleteInputOutcomeRetry:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for ClipFailureCode.
+const (
+	ClipFailureCodeContentLimit      ClipFailureCode = "content_limit"
+	ClipFailureCodeInvalidOutput     ClipFailureCode = "invalid_output"
+	ClipFailureCodeSourceUnavailable ClipFailureCode = "source_unavailable"
+	ClipFailureCodeTimeout           ClipFailureCode = "timeout"
+)
+
+// Valid indicates whether the value is a known member of the ClipFailureCode enum.
+func (e ClipFailureCode) Valid() bool {
+	switch e {
+	case ClipFailureCodeContentLimit:
+		return true
+	case ClipFailureCodeInvalidOutput:
+		return true
+	case ClipFailureCodeSourceUnavailable:
+		return true
+	case ClipFailureCodeTimeout:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for ClipStatus.
+const (
+	ClipStatusFailed   ClipStatus = "failed"
+	ClipStatusIngested ClipStatus = "ingested"
+	ClipStatusPending  ClipStatus = "pending"
+)
+
+// Valid indicates whether the value is a known member of the ClipStatus enum.
+func (e ClipStatus) Valid() bool {
+	switch e {
+	case ClipStatusFailed:
+		return true
+	case ClipStatusIngested:
+		return true
+	case ClipStatusPending:
+		return true
+	default:
+		return false
+	}
+}
+
 // Defines values for Completeness.
 const (
 	CompletenessComplete Completeness = "complete"
@@ -913,6 +979,118 @@ type ClientsResult struct {
 // ClientsResultSchemaVersion defines model for ClientsResult.SchemaVersion.
 type ClientsResultSchemaVersion string
 
+// ClipCandidateReceipt defines model for ClipCandidateReceipt.
+type ClipCandidateReceipt struct {
+	// ClaimId Nonempty opaque identifier. Never a database elementId.
+	ClaimId OpaqueID `json:"claim_id"`
+
+	// Revision Nonempty opaque identifier. Never a database elementId.
+	Revision OpaqueID `json:"revision"`
+}
+
+// ClipCompleteInput defines model for ClipCompleteInput.
+type ClipCompleteInput struct {
+	Drafts *[]ClipDraft `json:"drafts,omitempty"`
+
+	// ExpectedRevision Nonempty opaque identifier. Never a database elementId.
+	ExpectedRevision OpaqueID                 `json:"expected_revision"`
+	FailureCode      *ClipFailureCode         `json:"failure_code,omitempty"`
+	Outcome          ClipCompleteInputOutcome `json:"outcome"`
+
+	// ProjectId Nonempty opaque identifier. Never a database elementId.
+	ProjectId *OpaqueID `json:"project_id,omitempty"`
+}
+
+// ClipCompleteInputOutcome defines model for ClipCompleteInput.Outcome.
+type ClipCompleteInputOutcome string
+
+// ClipCompleteResult defines model for ClipCompleteResult.
+type ClipCompleteResult struct {
+	Candidates []ClipCandidateReceipt `json:"candidates"`
+	Clip       ClipMetadata           `json:"clip"`
+}
+
+// ClipDraft defines model for ClipDraft.
+type ClipDraft struct {
+	EntityIds *[]OpaqueID `json:"entity_ids,omitempty"`
+	Kind      string      `json:"kind"`
+	Text      string      `json:"text"`
+}
+
+// ClipFailureCode defines model for ClipFailureCode.
+type ClipFailureCode string
+
+// ClipListResult defines model for ClipListResult.
+type ClipListResult struct {
+	After *string        `json:"after,omitempty"`
+	Clips []ClipMetadata `json:"clips"`
+}
+
+// ClipMetadata defines model for ClipMetadata.
+type ClipMetadata struct {
+	// ArtifactId Nonempty opaque identifier. Never a database elementId.
+	ArtifactId OpaqueID `json:"artifact_id"`
+	Attempts   int      `json:"attempts"`
+	Bytes      int      `json:"bytes"`
+
+	// ClipId Nonempty opaque identifier. Never a database elementId.
+	ClipId        OpaqueID         `json:"clip_id"`
+	CreatedAt     time.Time        `json:"created_at"`
+	Digest        string           `json:"digest"`
+	IngestionNote *string          `json:"ingestion_note,omitempty"`
+	LastErrorCode *ClipFailureCode `json:"last_error_code,omitempty"`
+
+	// ProjectId Nonempty opaque identifier. Never a database elementId.
+	ProjectId OpaqueID `json:"project_id"`
+
+	// Revision Nonempty opaque identifier. Never a database elementId.
+	Revision  OpaqueID   `json:"revision"`
+	SourceUrl string     `json:"source_url"`
+	Status    ClipStatus `json:"status"`
+
+	// TaskId Nonempty opaque identifier. Never a database elementId.
+	TaskId OpaqueID `json:"task_id"`
+	Title  string   `json:"title"`
+}
+
+// ClipReadResult defines model for ClipReadResult.
+type ClipReadResult struct {
+	Clip        ClipMetadata `json:"clip"`
+	MarkdownB64 *[]byte      `json:"markdown_b64,omitempty"`
+}
+
+// ClipStageInput defines model for ClipStageInput.
+type ClipStageInput struct {
+	Digest        string  `json:"digest"`
+	IngestionNote *string `json:"ingestion_note,omitempty"`
+	MarkdownB64   []byte  `json:"markdown_b64"`
+
+	// PolicyRevision Nonempty opaque identifier. Never a database elementId.
+	PolicyRevision OpaqueID `json:"policy_revision"`
+
+	// ProjectId Nonempty opaque identifier. Never a database elementId.
+	ProjectId *OpaqueID `json:"project_id,omitempty"`
+	SourceUrl string    `json:"source_url"`
+	Title     string    `json:"title"`
+}
+
+// ClipStageResult defines model for ClipStageResult.
+type ClipStageResult struct {
+	// ArtifactId Nonempty opaque identifier. Never a database elementId.
+	ArtifactId OpaqueID `json:"artifact_id"`
+
+	// ClipId Nonempty opaque identifier. Never a database elementId.
+	ClipId    OpaqueID   `json:"clip_id"`
+	Duplicate bool       `json:"duplicate"`
+	Status    ClipStatus `json:"status"`
+
+	// TaskId Nonempty opaque identifier. Never a database elementId.
+	TaskId OpaqueID `json:"task_id"`
+}
+
+// ClipStatus defines model for ClipStatus.
+type ClipStatus string
+
 // CompleteArtifactInput defines model for CompleteArtifactInput.
 type CompleteArtifactInput struct {
 	// Digest Content integrity digest; checked at the owning service boundary.
@@ -1330,6 +1508,20 @@ type VerificationOutcome string
 // WriteRevision Revision issued by a write. Never longer than the bound advertised as StatusResult.max_revision_bytes.
 type WriteRevision = string
 
+// ListClipsParams defines parameters for ListClips.
+type ListClipsParams struct {
+	ProjectId *OpaqueID   `form:"project_id,omitempty" json:"project_id,omitempty"`
+	Status    *ClipStatus `form:"status,omitempty" json:"status,omitempty"`
+	After     *string     `form:"after,omitempty" json:"after,omitempty"`
+	Limit     *int        `form:"limit,omitempty" json:"limit,omitempty"`
+}
+
+// FetchClipParams defines parameters for FetchClip.
+type FetchClipParams struct {
+	ProjectId    *OpaqueID `form:"project_id,omitempty" json:"project_id,omitempty"`
+	MetadataOnly *bool     `form:"metadata_only,omitempty" json:"metadata_only,omitempty"`
+}
+
 // FetchEvidenceParams defines parameters for FetchEvidence.
 type FetchEvidenceParams struct {
 	Locator     *string    `form:"locator,omitempty" json:"locator,omitempty"`
@@ -1369,6 +1561,12 @@ type PutCheckpointJSONRequestBody = CheckpointInput
 
 // EnrollClientJSONRequestBody defines body for EnrollClient for application/json ContentType.
 type EnrollClientJSONRequestBody = ClientInput
+
+// StageClipJSONRequestBody defines body for StageClip for application/json ContentType.
+type StageClipJSONRequestBody = ClipStageInput
+
+// CompleteClipJSONRequestBody defines body for CompleteClip for application/json ContentType.
+type CompleteClipJSONRequestBody = ClipCompleteInput
 
 // RespondDecisionJSONRequestBody defines body for RespondDecision for application/json ContentType.
 type RespondDecisionJSONRequestBody = DecisionReply
@@ -1417,6 +1615,18 @@ type ServerInterface interface {
 
 	// (POST /v1/clients/{id}:revoke)
 	RevokeClient(ctx echo.Context, id OpaqueID) error
+
+	// (GET /v1/clips)
+	ListClips(ctx echo.Context, params ListClipsParams) error
+
+	// (POST /v1/clips)
+	StageClip(ctx echo.Context) error
+
+	// (GET /v1/clips/{id})
+	FetchClip(ctx echo.Context, id OpaqueID, params FetchClipParams) error
+
+	// (POST /v1/clips/{id}:complete)
+	CompleteClip(ctx echo.Context, id OpaqueID) error
 
 	// (POST /v1/decisions/{id}:respond)
 	RespondDecision(ctx echo.Context, id OpaqueID) error
@@ -1551,6 +1761,102 @@ func (w *ServerInterfaceWrapper) RevokeClient(ctx echo.Context) error {
 
 	// Invoke the callback with all the unmarshaled arguments
 	err = w.Handler.RevokeClient(ctx, id)
+	return err
+}
+
+// ListClips converts echo context to params.
+func (w *ServerInterfaceWrapper) ListClips(ctx echo.Context) error {
+	var err error
+
+	// Parameter object where we will unmarshal all parameters from the context
+	var params ListClipsParams
+	// ------------- Optional query parameter "project_id" -------------
+
+	err = runtime.BindQueryParameterWithOptions("form", true, false, "project_id", ctx.QueryParams(), &params.ProjectId, runtime.BindQueryParameterOptions{Type: "string", Format: ""})
+	if err != nil {
+		return echo.NewHTTPError(http.StatusBadRequest, fmt.Sprintf("Invalid format for parameter project_id: %s", err))
+	}
+
+	// ------------- Optional query parameter "status" -------------
+
+	err = runtime.BindQueryParameterWithOptions("form", true, false, "status", ctx.QueryParams(), &params.Status, runtime.BindQueryParameterOptions{Type: "string", Format: ""})
+	if err != nil {
+		return echo.NewHTTPError(http.StatusBadRequest, fmt.Sprintf("Invalid format for parameter status: %s", err))
+	}
+
+	// ------------- Optional query parameter "after" -------------
+
+	err = runtime.BindQueryParameterWithOptions("form", true, false, "after", ctx.QueryParams(), &params.After, runtime.BindQueryParameterOptions{Type: "string", Format: ""})
+	if err != nil {
+		return echo.NewHTTPError(http.StatusBadRequest, fmt.Sprintf("Invalid format for parameter after: %s", err))
+	}
+
+	// ------------- Optional query parameter "limit" -------------
+
+	err = runtime.BindQueryParameterWithOptions("form", true, false, "limit", ctx.QueryParams(), &params.Limit, runtime.BindQueryParameterOptions{Type: "integer", Format: ""})
+	if err != nil {
+		return echo.NewHTTPError(http.StatusBadRequest, fmt.Sprintf("Invalid format for parameter limit: %s", err))
+	}
+
+	// Invoke the callback with all the unmarshaled arguments
+	err = w.Handler.ListClips(ctx, params)
+	return err
+}
+
+// StageClip converts echo context to params.
+func (w *ServerInterfaceWrapper) StageClip(ctx echo.Context) error {
+	var err error
+
+	// Invoke the callback with all the unmarshaled arguments
+	err = w.Handler.StageClip(ctx)
+	return err
+}
+
+// FetchClip converts echo context to params.
+func (w *ServerInterfaceWrapper) FetchClip(ctx echo.Context) error {
+	var err error
+	// ------------- Path parameter "id" -------------
+	var id OpaqueID
+
+	err = runtime.BindStyledParameterWithOptions("simple", "id", ctx.Param("id"), &id, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "", ValueIsUnescaped: ctx.Request().URL.RawPath == ""})
+	if err != nil {
+		return echo.NewHTTPError(http.StatusBadRequest, fmt.Sprintf("Invalid format for parameter id: %s", err))
+	}
+
+	// Parameter object where we will unmarshal all parameters from the context
+	var params FetchClipParams
+	// ------------- Optional query parameter "project_id" -------------
+
+	err = runtime.BindQueryParameterWithOptions("form", true, false, "project_id", ctx.QueryParams(), &params.ProjectId, runtime.BindQueryParameterOptions{Type: "string", Format: ""})
+	if err != nil {
+		return echo.NewHTTPError(http.StatusBadRequest, fmt.Sprintf("Invalid format for parameter project_id: %s", err))
+	}
+
+	// ------------- Optional query parameter "metadata_only" -------------
+
+	err = runtime.BindQueryParameterWithOptions("form", true, false, "metadata_only", ctx.QueryParams(), &params.MetadataOnly, runtime.BindQueryParameterOptions{Type: "boolean", Format: ""})
+	if err != nil {
+		return echo.NewHTTPError(http.StatusBadRequest, fmt.Sprintf("Invalid format for parameter metadata_only: %s", err))
+	}
+
+	// Invoke the callback with all the unmarshaled arguments
+	err = w.Handler.FetchClip(ctx, id, params)
+	return err
+}
+
+// CompleteClip converts echo context to params.
+func (w *ServerInterfaceWrapper) CompleteClip(ctx echo.Context) error {
+	var err error
+	// ------------- Path parameter "id" -------------
+	var id OpaqueID
+
+	err = runtime.BindStyledParameterWithOptions("simple", "id", ctx.Param("id"), &id, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "", ValueIsUnescaped: ctx.Request().URL.RawPath == ""})
+	if err != nil {
+		return echo.NewHTTPError(http.StatusBadRequest, fmt.Sprintf("Invalid format for parameter id: %s", err))
+	}
+
+	// Invoke the callback with all the unmarshaled arguments
+	err = w.Handler.CompleteClip(ctx, id)
 	return err
 }
 
@@ -1802,6 +2108,10 @@ func RegisterHandlersWithOptions(router EchoRouter, si ServerInterface, options 
 	router.POST(options.BaseURL+"/v1/deletions", wrapper.DeleteMemory, options.OperationMiddlewares["deleteMemory"]...)
 	router.POST(options.BaseURL+"/v1/exports", wrapper.ExportMemory, options.OperationMiddlewares["exportMemory"]...)
 	router.GET(options.BaseURL+"/v1/status", wrapper.GetStatus, options.OperationMiddlewares["getStatus"]...)
+	router.GET(options.BaseURL+"/v1/clips", wrapper.ListClips, options.OperationMiddlewares["listClips"]...)
+	router.POST(options.BaseURL+"/v1/clips", wrapper.StageClip, options.OperationMiddlewares["stageClip"]...)
+	router.GET(options.BaseURL+"/v1/clips/:id", wrapper.FetchClip, options.OperationMiddlewares["fetchClip"]...)
+	router.POST(options.BaseURL+"/v1/clips/:id\\:complete", wrapper.CompleteClip, options.OperationMiddlewares["completeClip"]...)
 
 }
 
@@ -2109,6 +2419,164 @@ type RevokeClientdefaultApplicationProblemPlusJSONResponse struct {
 }
 
 func (response RevokeClientdefaultApplicationProblemPlusJSONResponse) VisitRevokeClientResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response.Body); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(response.StatusCode)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type ListClipsRequestObject struct {
+	Params ListClipsParams
+}
+
+type ListClipsResponseObject interface {
+	VisitListClipsResponse(w http.ResponseWriter) error
+}
+
+type ListClips200JSONResponse ClipListResult
+
+func (response ListClips200JSONResponse) VisitListClipsResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(200)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type ListClipsdefaultApplicationProblemPlusJSONResponse struct {
+	Body       Problem
+	StatusCode int
+}
+
+func (response ListClipsdefaultApplicationProblemPlusJSONResponse) VisitListClipsResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response.Body); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(response.StatusCode)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type StageClipRequestObject struct {
+	Body *StageClipJSONRequestBody
+}
+
+type StageClipResponseObject interface {
+	VisitStageClipResponse(w http.ResponseWriter) error
+}
+
+type StageClip201JSONResponse ClipStageResult
+
+func (response StageClip201JSONResponse) VisitStageClipResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(201)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type StageClipdefaultApplicationProblemPlusJSONResponse struct {
+	Body       Problem
+	StatusCode int
+}
+
+func (response StageClipdefaultApplicationProblemPlusJSONResponse) VisitStageClipResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response.Body); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(response.StatusCode)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type FetchClipRequestObject struct {
+	Id     OpaqueID `json:"id"`
+	Params FetchClipParams
+}
+
+type FetchClipResponseObject interface {
+	VisitFetchClipResponse(w http.ResponseWriter) error
+}
+
+type FetchClip200JSONResponse ClipReadResult
+
+func (response FetchClip200JSONResponse) VisitFetchClipResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(200)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type FetchClipdefaultApplicationProblemPlusJSONResponse struct {
+	Body       Problem
+	StatusCode int
+}
+
+func (response FetchClipdefaultApplicationProblemPlusJSONResponse) VisitFetchClipResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response.Body); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(response.StatusCode)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type CompleteClipRequestObject struct {
+	Id   OpaqueID `json:"id"`
+	Body *CompleteClipJSONRequestBody
+}
+
+type CompleteClipResponseObject interface {
+	VisitCompleteClipResponse(w http.ResponseWriter) error
+}
+
+type CompleteClip200JSONResponse ClipCompleteResult
+
+func (response CompleteClip200JSONResponse) VisitCompleteClipResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(200)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type CompleteClipdefaultApplicationProblemPlusJSONResponse struct {
+	Body       Problem
+	StatusCode int
+}
+
+func (response CompleteClipdefaultApplicationProblemPlusJSONResponse) VisitCompleteClipResponse(w http.ResponseWriter) error {
 
 	var buf bytes.Buffer
 	if err := json.NewEncoder(&buf).Encode(response.Body); err != nil {
@@ -2539,6 +3007,18 @@ type StrictServerInterface interface {
 	// (POST /v1/clients/{id}:revoke)
 	RevokeClient(ctx context.Context, request RevokeClientRequestObject) (RevokeClientResponseObject, error)
 
+	// (GET /v1/clips)
+	ListClips(ctx context.Context, request ListClipsRequestObject) (ListClipsResponseObject, error)
+
+	// (POST /v1/clips)
+	StageClip(ctx context.Context, request StageClipRequestObject) (StageClipResponseObject, error)
+
+	// (GET /v1/clips/{id})
+	FetchClip(ctx context.Context, request FetchClipRequestObject) (FetchClipResponseObject, error)
+
+	// (POST /v1/clips/{id}:complete)
+	CompleteClip(ctx context.Context, request CompleteClipRequestObject) (CompleteClipResponseObject, error)
+
 	// (POST /v1/decisions/{id}:respond)
 	RespondDecision(ctx context.Context, request RespondDecisionRequestObject) (RespondDecisionResponseObject, error)
 
@@ -2883,6 +3363,151 @@ func (sh *strictHandler) RevokeClient(ctx echo.Context, id OpaqueID) error {
 		return err
 	} else if validResponse, ok := response.(RevokeClientResponseObject); ok {
 		return validResponse.VisitRevokeClientResponse(ctx.Response())
+	} else if response != nil {
+		return fmt.Errorf("unexpected response type: %T", response)
+	}
+	return nil
+}
+
+// ListClips operation middleware
+func (sh *strictHandler) ListClips(ctx echo.Context, params ListClipsParams) error {
+	var request ListClipsRequestObject
+
+	request.Params = params
+
+	handler := func(ctx echo.Context, request interface{}) (interface{}, error) {
+		return sh.ssi.ListClips(ctx.Request().Context(), request.(ListClipsRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "ListClips")
+	}
+
+	response, err := handler(ctx, request)
+
+	if err != nil {
+		return err
+	} else if validResponse, ok := response.(ListClipsResponseObject); ok {
+		return validResponse.VisitListClipsResponse(ctx.Response())
+	} else if response != nil {
+		return fmt.Errorf("unexpected response type: %T", response)
+	}
+	return nil
+}
+
+// StageClip operation middleware
+func (sh *strictHandler) StageClip(ctx echo.Context) error {
+	var request StageClipRequestObject
+
+	var body StageClipJSONRequestBody
+	var err error
+	if binder, ok := ctx.Echo().Binder.(*echo.DefaultBinder); ok {
+		// A request validator built on kin-openapi's openapi3filter with
+		// KeepValidatedValue leaves the value it validated on the body. Bind
+		// that value, matching member names exactly, so the handler receives
+		// what was validated instead of a second, case-insensitive decode.
+		// Otherwise bind only the request body, so that path and query
+		// parameters are not also bound into the body struct.
+		if vb, ok := ctx.Request().Body.(interface{ ValidatedValue() any }); !ok || runtime.BindJSONValue(vb.ValidatedValue(), &body) != nil {
+			err = binder.BindBody(ctx, &body)
+		}
+	} else {
+		// A custom binder is installed on the Echo instance; defer to it
+		// entirely, since echo.Binder does not expose body-only binding and
+		// the binder may do more than decode (for example call ctx.Validate).
+		err = ctx.Bind(&body)
+	}
+	if err != nil {
+		return err
+	}
+	request.Body = &body
+
+	handler := func(ctx echo.Context, request interface{}) (interface{}, error) {
+		return sh.ssi.StageClip(ctx.Request().Context(), request.(StageClipRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "StageClip")
+	}
+
+	response, err := handler(ctx, request)
+
+	if err != nil {
+		return err
+	} else if validResponse, ok := response.(StageClipResponseObject); ok {
+		return validResponse.VisitStageClipResponse(ctx.Response())
+	} else if response != nil {
+		return fmt.Errorf("unexpected response type: %T", response)
+	}
+	return nil
+}
+
+// FetchClip operation middleware
+func (sh *strictHandler) FetchClip(ctx echo.Context, id OpaqueID, params FetchClipParams) error {
+	var request FetchClipRequestObject
+
+	request.Id = id
+	request.Params = params
+
+	handler := func(ctx echo.Context, request interface{}) (interface{}, error) {
+		return sh.ssi.FetchClip(ctx.Request().Context(), request.(FetchClipRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "FetchClip")
+	}
+
+	response, err := handler(ctx, request)
+
+	if err != nil {
+		return err
+	} else if validResponse, ok := response.(FetchClipResponseObject); ok {
+		return validResponse.VisitFetchClipResponse(ctx.Response())
+	} else if response != nil {
+		return fmt.Errorf("unexpected response type: %T", response)
+	}
+	return nil
+}
+
+// CompleteClip operation middleware
+func (sh *strictHandler) CompleteClip(ctx echo.Context, id OpaqueID) error {
+	var request CompleteClipRequestObject
+
+	request.Id = id
+
+	var body CompleteClipJSONRequestBody
+	var err error
+	if binder, ok := ctx.Echo().Binder.(*echo.DefaultBinder); ok {
+		// A request validator built on kin-openapi's openapi3filter with
+		// KeepValidatedValue leaves the value it validated on the body. Bind
+		// that value, matching member names exactly, so the handler receives
+		// what was validated instead of a second, case-insensitive decode.
+		// Otherwise bind only the request body, so that path and query
+		// parameters are not also bound into the body struct.
+		if vb, ok := ctx.Request().Body.(interface{ ValidatedValue() any }); !ok || runtime.BindJSONValue(vb.ValidatedValue(), &body) != nil {
+			err = binder.BindBody(ctx, &body)
+		}
+	} else {
+		// A custom binder is installed on the Echo instance; defer to it
+		// entirely, since echo.Binder does not expose body-only binding and
+		// the binder may do more than decode (for example call ctx.Validate).
+		err = ctx.Bind(&body)
+	}
+	if err != nil {
+		return err
+	}
+	request.Body = &body
+
+	handler := func(ctx echo.Context, request interface{}) (interface{}, error) {
+		return sh.ssi.CompleteClip(ctx.Request().Context(), request.(CompleteClipRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "CompleteClip")
+	}
+
+	response, err := handler(ctx, request)
+
+	if err != nil {
+		return err
+	} else if validResponse, ok := response.(CompleteClipResponseObject); ok {
+		return validResponse.VisitCompleteClipResponse(ctx.Response())
 	} else if response != nil {
 		return fmt.Errorf("unexpected response type: %T", response)
 	}
@@ -3294,115 +3919,125 @@ func (sh *strictHandler) GetStatus(ctx echo.Context) error {
 // const string: with thousands of chunks the chained `+` fold is several
 // times slower for the Go compiler than parsing a slice literal.
 var swaggerSpec = []string{
-	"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",
+	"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",
 }
 
 // decodeSpec returns the embedded OpenAPI spec as raw JSON bytes,

@@ -32,7 +32,7 @@ capabilities and lifetime. The page then returns to the command line, which
 prints `{"ok":true}`. The owner has 10 minutes to approve.
 
 The grant is bound to kb's HTTP API under `/v1`: it works for `orient`,
-`search`, `fetch`, `status`, `transfer export` and `transfer vault-sync`, and kb
+`search`, `fetch`, `status`, `ingest-clips`, `transfer export` and `transfer vault-sync`, and kb
 refuses it on `/mcp` and everywhere else. An OAuth grant never carries owner
 capabilities. For `transfer apply`, sign in two profiles: one with the agent
 capabilities `policy:read candidate:write evidence:read`, and one whose scope
@@ -179,6 +179,74 @@ unverified evidence, not verified claims. `passage.start_byte`, `end_byte` and
 remain those of the stored artifact. Partial passages carry a warning. Optional
 `--start` and `--end` are inclusive-start/exclusive-end byte offsets into the
 stored artifact, not character indices; UTF-8 boundaries may adjust the span.
+
+## Ingest web clips
+
+The [Chrome clipper](../../integrations/chrome-clipper/README.md) queues Markdown
+using a collector grant. A separate ingestion profile reads the inbox and files
+candidate claims that cite the original clip. Pending clips stay in the inbox
+even when candidate sharing is disabled.
+
+Sign in the ingestion profile with the project and agent capabilities.
+
+```sh
+kb remote login --profile clips --endpoint https://memory.example.com \
+  --scope "project:demo status:read retrieval:read evidence:read candidate:write"
+```
+
+For unattended processing, configure the macOS adapter with the absolute path
+to a native Claude Code executable (2.1.332 or newer). Obtain a Claude subscription
+token using `claude setup-token` and load it as `CLAUDE_CODE_OAUTH_TOKEN` from
+your secret manager. Keep the token out of the command line, shell history,
+scheduler files and repository.
+
+```sh
+export KB_INGEST_COMMAND="/absolute/path/to/claude"
+export KB_INGEST_ARGS='["--model","sonnet"]'
+kb remote ingest-clips --profile clips --endpoint https://memory.example.com \
+  --project demo --limit 10
+```
+
+`KB_INGEST_ARGS` is optional. The adapter supplies the provider's tool and
+configuration restrictions itself. `KB_INGEST_TIMEOUT_MS` defaults to 180000
+milliseconds for the whole clip. The adapter limits processing to 12 chunks
+of up to 60,000 bytes each and one reduction. Larger clips remain available
+as source Markdown through the inbox.
+
+Use `--every 5` to keep the process running on a five-minute interval. The
+range is 5–1440 minutes. Each iteration reloads the KB credential and prints
+a JSON summary with counts. A one-shot run with content failures exits 2.
+A missing or revoked login stops the schedule without incrementing attempts.
+Run a one-shot command with `--retry-failed` to reset quarantined clips after
+correcting the problem. Failed clips stay available to inspect.
+
+On macOS, put the one-shot command in an operator-owned wrapper that loads
+the subscription token from a secret manager, then has `exec` run `kb`. A user
+LaunchAgent can call the wrapper every five minutes using these plist entries.
+
+```xml
+<key>Label</key>
+<string>dev.kb.ingest-clips</string>
+<key>ProgramArguments</key>
+<array>
+  <string>/absolute/path/to/run-kb-clip-ingest</string>
+</array>
+<key>StartInterval</key>
+<integer>300</integer>
+```
+
+Use the one-shot command with `StartInterval`. The `--every` option is for
+running one persistent worker. The bundled adapter requires macOS. On other
+hosts, connect an authenticated subscription client through
+[MCP](clients.md#ingest-clips-with-an-mcp-client).
+
+To save the original Markdown for review in Obsidian, call
+`KBClient.fetchClip(clipId, { project_id: project })` using an authorized agent
+credential. Decode `markdown_b64`, confirm the byte count and SHA-256 against
+`clip.bytes` and `clip.digest`, and save the bytes to a new `.md` file. The
+capture preserves the page's formatting and may contain untrusted embeds or
+HTML. Use a review vault with third-party plugins disabled. Regular vault
+sync exports eligible claims using its existing inert rendering.
 
 ## Framing, budgets, and continuation
 

@@ -1,7 +1,7 @@
 # Function calling without MCP
 
 Agents built on a model API's function calling, rather than an MCP client,
-can use the same six kb tools. kb publishes their definitions in each
+can use the same kb tools. kb publishes their definitions in each
 provider's format:
 
 | File | Format |
@@ -43,6 +43,12 @@ capabilities it needs and with an expiry, as in
 [clients.md](clients.md#before-you-start). kb checks every call against that
 credential, whatever the model asks for, so leave out tools the agent should
 not use and kb still refuses them if it tries.
+
+The clip workflow uses `memory_list_clips`, `memory_read_clip`, and
+`memory_complete_clip`. Keep the revision from the list or read, reconcile
+the source against project memory, and send the final set of drafts in one
+completion. The server files those drafts as candidate claims and binds
+their evidence to the clip.
 
 ## Example: Python
 

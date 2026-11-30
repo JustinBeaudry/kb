@@ -436,6 +436,79 @@ export type ExportResult = {
   continuation?: string;
 };
 
+export type ClipStatus = "pending" | "ingested" | "failed";
+
+export type ClipFailureCode = "content_limit" | "invalid_output" | "source_unavailable" | "timeout";
+
+export type ClipStageInput = {
+  project_id?: OpaqueID;
+  source_url: string;
+  title: string;
+  ingestion_note?: string;
+  markdown_b64: string;
+  digest: string;
+  policy_revision: OpaqueID;
+};
+
+export type ClipStageResult = {
+  clip_id: OpaqueID;
+  task_id: OpaqueID;
+  artifact_id: OpaqueID;
+  status: ClipStatus;
+  duplicate: boolean;
+};
+
+export type ClipMetadata = {
+  clip_id: OpaqueID;
+  project_id: OpaqueID;
+  task_id: OpaqueID;
+  artifact_id: OpaqueID;
+  status: ClipStatus;
+  revision: OpaqueID;
+  attempts: number;
+  title: string;
+  source_url: string;
+  ingestion_note?: string;
+  digest: string;
+  bytes: number;
+  created_at: string;
+  last_error_code?: ClipFailureCode;
+};
+
+export type ClipListResult = {
+  clips: ClipMetadata[];
+  after?: string;
+};
+
+export type ClipReadResult = {
+  clip: ClipMetadata;
+  markdown_b64?: string;
+};
+
+export type ClipDraft = {
+  text: string;
+  kind: string;
+  entity_ids?: OpaqueID[];
+};
+
+export type ClipCompleteInput = {
+  project_id?: OpaqueID;
+  expected_revision: OpaqueID;
+  outcome: "ingested" | "failed" | "retry";
+  drafts?: ClipDraft[];
+  failure_code?: ClipFailureCode;
+};
+
+export type ClipCandidateReceipt = {
+  claim_id: OpaqueID;
+  revision: OpaqueID;
+};
+
+export type ClipCompleteResult = {
+  clip: ClipMetadata;
+  candidates: ClipCandidateReceipt[];
+};
+
 export type FetchEvidenceQuery = {
   locator?: string;
   budget_bytes?: number;
@@ -446,6 +519,18 @@ export type FetchEvidenceQuery = {
   start_byte?: number;
   end_byte?: number;
   continuation?: string;
+};
+
+export type ListClipsQuery = {
+  project_id?: OpaqueID;
+  status?: ClipStatus;
+  after?: string;
+  limit?: number;
+};
+
+export type FetchClipQuery = {
+  project_id?: OpaqueID;
+  metadata_only?: boolean;
 };
 
 export const operations = {
@@ -467,4 +552,8 @@ export const operations = {
   deleteMemory: { method: "POST", path: "/v1/deletions" },
   exportMemory: { method: "POST", path: "/v1/exports" },
   getStatus: { method: "GET", path: "/v1/status" },
+  stageClip: { method: "POST", path: "/v1/clips" },
+  listClips: { method: "GET", path: "/v1/clips" },
+  fetchClip: { method: "GET", path: "/v1/clips/{id}" },
+  completeClip: { method: "POST", path: "/v1/clips/{id}:complete" },
 } as const;

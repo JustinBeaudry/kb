@@ -25,7 +25,7 @@ func FunctionTools(format string) ([]byte, error) {
 	switch format {
 	case "openai":
 		tools := []map[string]any{}
-		for _, t := range mcpTools() {
+		for _, t := range append(mcpTools(), clipMCPTools()...) {
 			tools = append(tools, map[string]any{"type": "function", "function": map[string]any{
 				"name": t["name"], "description": t["description"], "parameters": t["inputSchema"],
 			}})
@@ -33,7 +33,7 @@ func FunctionTools(format string) ([]byte, error) {
 		out = tools
 	case "gemini":
 		decls := []map[string]any{}
-		for _, t := range mcpTools() {
+		for _, t := range append(mcpTools(), clipMCPTools()...) {
 			decls = append(decls, map[string]any{"name": t["name"], "description": t["description"], "parametersJsonSchema": t["inputSchema"]})
 		}
 		out = map[string]any{"functionDeclarations": decls}
