@@ -71,3 +71,12 @@ func TestClaimExcerptFindsNonASCIICaseMatch(t *testing.T) {
 	start, end := ClaimExcerpt(text, "école", QueryTerms("école"), 600)
 	assert.Contains(t, text[start:end], "ÉCOLE")
 }
+
+func TestSectionsFollowCommonMarkFencesAndIndentedHeadings(t *testing.T) {
+	text := "intro\n   ## Indented\nbody\n````\n```\n# not a heading\n```\n````\n# Real\nend\n    # indented code, not a heading\n"
+	var starts []string
+	for _, s := range sections(text) {
+		starts = append(starts, strings.SplitN(text[s[0]:s[1]], "\n", 2)[0])
+	}
+	assert.Equal(t, []string{"intro", "   ## Indented", "# Real"}, starts)
+}

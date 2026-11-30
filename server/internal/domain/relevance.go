@@ -12,6 +12,11 @@ import (
 // the note itself is asked for, so no single note fills an answer.
 const MaxClaimTextBytes = 1 << 20
 
+// MaxNoteWireBytes bounds one message that carries a whole claim: its text
+// after worst-case JSON escaping (six bytes per byte, as \u003c) plus the rest
+// of the message.
+const MaxNoteWireBytes = 8 << 20
+
 // MaxQueryTerms bounds how many distinct words of a query rank results.
 const MaxQueryTerms = 16
 
@@ -106,11 +111,13 @@ func ClaimExcerpt(text, query string, terms []string, limit int) (int, int) {
 	return RuneSpan(text, start, end)
 }
 
-// sections splits markdown text at ATX headings ("# Title" through "######").
-// Text before the first heading is its own section.
+// sections splits markdown text at ATX headings ("# Title" through "######",
+// indented by at most three spaces), outside fenced code blocks. Text before
+// the first heading is its own section.
 func sections(text string) [][2]int {
 	var out [][2]int
-	start, inFence := 0, false
+	start := 0
+	var fence string // the open fence's marker run, or "" outside a fence
 	for at := 0; at < len(text); {
 		next := strings.IndexByte(text[at:], '\n')
 		lineEnd := len(text)
@@ -118,9 +125,13 @@ func sections(text string) [][2]int {
 			lineEnd = at + next + 1
 		}
 		line := strings.TrimRight(text[at:lineEnd], "\r\n")
-		if strings.HasPrefix(line, "```") || strings.HasPrefix(line, "~~~") {
-			inFence = !inFence
-		} else if !inFence && isHeading(line) && at > start {
+		marker, rest := fenceMarker(line)
+		switch {
+		case fence == "" && marker != "" && (marker[0] == '~' || !strings.Contains(rest, "`")):
+			fence = marker
+		case fence != "" && marker != "" && marker[0] == fence[0] && len(marker) >= len(fence) && strings.TrimSpace(rest) == "":
+			fence = ""
+		case fence == "" && isHeading(line) && at > start:
 			out = append(out, [2]int{start, at})
 			start = at
 		}
@@ -129,7 +140,38 @@ func sections(text string) [][2]int {
 	return append(out, [2]int{start, len(text)})
 }
 
+// fenceMarker returns a CommonMark code fence's marker run (three or more of
+// one of ` or ~, indented by at most three spaces) and the text after it.
+func fenceMarker(line string) (string, string) {
+	line = trimIndent(line)
+	if len(line) < 3 || line[0] != '`' && line[0] != '~' {
+		return "", ""
+	}
+	n := 1
+	for n < len(line) && line[n] == line[0] {
+		n++
+	}
+	if n < 3 {
+		return "", ""
+	}
+	return line[:n], line[n:]
+}
+
+// trimIndent drops at most three leading spaces; a line indented by four or
+// more is an indented code block, not a heading or fence.
+func trimIndent(line string) string {
+	n := 0
+	for n < len(line) && n < 4 && line[n] == ' ' {
+		n++
+	}
+	if n == 4 {
+		return line
+	}
+	return line[n:]
+}
+
 func isHeading(line string) bool {
+	line = trimIndent(line)
 	n := 0
 	for n < len(line) && n < 7 && line[n] == '#' {
 		n++

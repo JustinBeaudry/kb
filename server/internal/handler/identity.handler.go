@@ -7,6 +7,7 @@ import (
 	"log/slog"
 	"net/http"
 	"regexp"
+	"strconv"
 	"strings"
 	"time"
 
@@ -81,7 +82,7 @@ func configuredServer(identity IdentityService, capture CaptureService, checkpoi
 			case "/v1/artifacts":
 				action = "Split evidence into chunks of at most 8388608 decoded bytes."
 			case "/v1/candidates", RemoteMCPPath:
-				action = "Limit request bodies to 4194304 bytes; a claim's text may be at most 1048576 bytes."
+				action = "Limit request bodies to " + strconv.Itoa(domain.MaxNoteWireBytes) + " bytes; a claim's text may be at most " + strconv.Itoa(domain.MaxClaimTextBytes) + " bytes."
 			}
 			_ = writeProblem(c, 413, "invalid_input", "Request too large.", action)
 			return
@@ -96,7 +97,7 @@ func configuredServer(identity IdentityService, capture CaptureService, checkpoi
 		artifact := middleware.BodyLimit("11206656")(next)
 		// A claim's text may be a whole note (domain.MaxClaimTextBytes), with
 		// room for JSON escaping and the rest of the request.
-		note := middleware.BodyLimit("4M")(next)
+		note := middleware.BodyLimit(strconv.Itoa(domain.MaxNoteWireBytes))(next)
 		return func(c echo.Context) error {
 			if capture != nil && c.Request().Method == "POST" && c.Path() == "/v1/artifacts" {
 				return artifact(c)

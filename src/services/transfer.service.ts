@@ -104,6 +104,8 @@ const MAX_SELECTION = 1000;
 /** A whole note may be one claim; the server stores it whole and searches it
  * by section. Matches the server's MaxClaimTextBytes. */
 export const MAX_CLAIM_TEXT_BYTES = 1024 * 1024;
+/** One message carrying a whole claim: its text after the server's worst-case JSON escaping (six bytes per byte) plus metadata. */
+export const MAX_NOTE_WIRE_BYTES = 8 * 1024 * 1024;
 const MAX_LOCATOR_BYTES = 4096;
 const MAX_EXPORT_PAGES = 100_000;
 const CLAIM_STATUSES = new Set(["candidate", "verified", "superseded", "disputed", "invalidated", "rejected"]);

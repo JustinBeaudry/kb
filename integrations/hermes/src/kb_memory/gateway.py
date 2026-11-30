@@ -47,8 +47,9 @@ from kb_memory.models import (
 
 _BEARER = re.compile(r"^[a-f0-9]{64}$")
 _PROBLEM_LIMIT = 65536
-# The receipt echoes the claim, so it fits a whole note with JSON escaping.
-_CANDIDATE_LIMIT = 4 * CLAIM_MAX_BYTES
+# The receipt echoes the claim, so it fits a whole note after the server's
+# worst-case JSON escaping (six bytes per byte) plus metadata.
+_CANDIDATE_LIMIT = 8 * CLAIM_MAX_BYTES
 _TIMEOUT_SECONDS = 20.0
 
 # The only API paths this gateway may call. Everything else (publication,

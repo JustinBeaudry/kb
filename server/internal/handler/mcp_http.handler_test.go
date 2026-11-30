@@ -215,7 +215,7 @@ func TestRemoteMCPRefusesUnauthenticatedAndMalformedRequests(t *testing.T) {
 		{"form body", map[string]string{"Content-Type": "application/x-www-form-urlencoded"}, list, http.StatusUnsupportedMediaType},
 		{"html only", map[string]string{"Accept": "text/html"}, list, http.StatusNotAcceptable},
 		{"unknown protocol version", map[string]string{"MCP-Protocol-Version": "1999-01-01"}, list, http.StatusBadRequest},
-		{"oversized", nil, `{"jsonrpc":"2.0","id":1,"method":"tools/list","params":{"pad":"` + strings.Repeat("x", 4<<20) + `"}}`, http.StatusRequestEntityTooLarge},
+		{"oversized", nil, `{"jsonrpc":"2.0","id":1,"method":"tools/list","params":{"pad":"` + strings.Repeat("x", domain.MaxNoteWireBytes) + `"}}`, http.StatusRequestEntityTooLarge},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			rec := mcpPost(e, tc.body, tc.headers)

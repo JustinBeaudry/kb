@@ -4,7 +4,7 @@ import type { Result } from "../capture/types";
 import { operations, type ArtifactInput, type CandidateInput, type CompleteArtifactInput, type ExportInput, type OrientInput, type SearchInput, type FetchEvidenceQuery } from "../generated/memory-api";
 import { parseRemoteEnvelope, parseRemoteStatus, type RemoteEnvelope, type RemoteStatus } from "../lib/remote-envelope";
 import type { FetchInput, MemoryGateway, RemoteError, RemoteResult, RetrievalInput } from "../services/remote.service";
-import { MAX_CLAIM_TEXT_BYTES, type CandidateSubmission, type EvidenceStage, type ExportedClaim, type ExportPage, type ExportScope, type GatewayError, type TransferGateway, type TransferPolicy } from "../services/transfer.service";
+import { MAX_CLAIM_TEXT_BYTES, MAX_NOTE_WIRE_BYTES, type CandidateSubmission, type EvidenceStage, type ExportedClaim, type ExportPage, type ExportScope, type GatewayError, type TransferGateway, type TransferPolicy } from "../services/transfer.service";
 
 export function canonicalOrigin(value: string): string | null {
   try {
@@ -199,7 +199,7 @@ export class HTTPTransferGateway implements TransferGateway {
   }
   async submitCandidate(input: CandidateSubmission): Promise<Result<{ claim_id: string; revision: string; claim_status: string }, GatewayError>> {
     const wire: CandidateInput = { claim_id: input.claim_id, text: input.text, kind: input.kind, scope: input.scope, evidence: input.evidence, depends_on: input.depends_on, applicability: input.applicability };
-    const result = await this.call(this.agentToken, "POST", operations.submitCandidate.path, wire, 201, 4 * MAX_CLAIM_TEXT_BYTES);
+    const result = await this.call(this.agentToken, "POST", operations.submitCandidate.path, wire, 201, MAX_NOTE_WIRE_BYTES);
     if (!result.ok) return result;
     const c = result.value.claim;
     if (!c || typeof c !== "object" || !("claim_id" in c) || typeof c.claim_id !== "string" || !("revision" in c) || typeof c.revision !== "string" || !("claim_status" in c) || typeof c.claim_status !== "string") return fail("unavailable");

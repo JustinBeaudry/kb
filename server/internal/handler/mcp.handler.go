@@ -75,7 +75,7 @@ func newMCPServer(retrieval RetrievalReader, memory CandidateWriter, checkpoints
 const (
 	// mcpMaxFrame admits a whole note in memory_submit_candidate (a claim's
 	// text is at most domain.MaxClaimTextBytes) with room for JSON escaping.
-	mcpMaxFrame = 4 << 20
+	mcpMaxFrame = domain.MaxNoteWireBytes
 	// mcpMaxBatch bounds the work one frame can start.
 	mcpMaxBatch = 16
 	// Bound the encoded ID as well as the input: JSON encoding can expand U+2028/U+2029.
