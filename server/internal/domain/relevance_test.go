@@ -72,6 +72,15 @@ func TestClaimExcerptFindsNonASCIICaseMatch(t *testing.T) {
 	assert.Contains(t, text[start:end], "ÉCOLE")
 }
 
+func TestClaimExcerptMatchesWhereRelevanceDoes(t *testing.T) {
+	// strings.ToLower maps İ to i, but case-insensitive regexp folding does not.
+	text := "# Notes\n" + strings.Repeat("filler words here. ", 300) + "\nTrip to İSTANBUL in May.\n"
+	terms := QueryTerms("istanbul")
+	assert.Positive(t, Relevance(text, "istanbul", terms))
+	start, end := ClaimExcerpt(text, "istanbul", terms, 600)
+	assert.Contains(t, text[start:end], "İSTANBUL")
+}
+
 func TestSectionsFollowCommonMarkFencesAndIndentedHeadings(t *testing.T) {
 	text := "intro\n   ## Indented\nbody\n````\n```\n# not a heading\n```\n````\n# Real\nend\n    # indented code, not a heading\n"
 	var starts []string

@@ -1,7 +1,6 @@
 package domain
 
 import (
-	"regexp"
 	"strings"
 	"unicode"
 	"unicode/utf8"
@@ -179,16 +178,30 @@ func isHeading(line string) bool {
 	return n >= 1 && n <= 6 && (n == len(line) || line[n] == ' ' || line[n] == '\t')
 }
 
-// firstMatch is the byte offset in s of the earliest term or phrase, matched
-// with Unicode case folding, or -1.
+// firstMatch is the byte offset in s of the earliest term or phrase, or -1. It
+// lowercases rune by rune exactly as Relevance does (strings.ToLower), so any
+// section Relevance scores as matching yields the same match here, and maps the
+// match back to its byte offset in s.
 func firstMatch(s, query string, terms []string) int {
+	var b strings.Builder
+	b.Grow(len(s))
+	origin := make([]int, 0, len(s))
+	for i, r := range s {
+		l := unicode.ToLower(r)
+		b.WriteRune(l)
+		for range utf8.RuneLen(l) {
+			origin = append(origin, i)
+		}
+	}
+	lower := b.String()
 	at := -1
 	for _, t := range append([]string{query}, terms...) {
+		t = strings.ToLower(t)
 		if t == "" {
 			continue
 		}
-		if loc := regexp.MustCompile("(?i)" + regexp.QuoteMeta(t)).FindStringIndex(s); loc != nil && (at < 0 || loc[0] < at) {
-			at = loc[0]
+		if i := strings.Index(lower, t); i >= 0 && (at < 0 || origin[i] < at) {
+			at = origin[i]
 		}
 	}
 	return at
