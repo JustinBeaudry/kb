@@ -5,6 +5,11 @@ import (
 	"os"
 )
 
+// MaxAdminInputBytes bounds owner input to kb-admin: a whole-note claim of
+// MaxClaimTextBytes, with room for worst-case JSON escaping (six bytes per
+// byte) and the rest of the input.
+const MaxAdminInputBytes = 8 << 20
+
 // Host IPC contains public options and bounded owner-requested input only.
 type HostAdminOptions struct {
 	OwnerID      string `json:"owner_id,omitempty"`

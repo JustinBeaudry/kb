@@ -101,7 +101,11 @@ func validateAdjudication(d AdjudicationDraft) error {
 			return domain.ErrInvalidInput
 		}
 	}
-	raw, err := json.Marshal(d)
+	// The target text has its own limit above; the rest of the draft is bounded
+	// separately so a whole-note target always fits.
+	rest := d
+	rest.TargetText = ""
+	raw, err := json.Marshal(rest)
 	if err != nil || len(raw) > 1<<20 {
 		return domain.ErrBudget
 	}
@@ -323,6 +327,14 @@ func (s *VerificationService) snapshot(ctx context.Context, tx Tx, d Adjudicatio
 func snapshotDigest(d AdjudicationDraft, snap adjudicationSnapshot) (string, error) {
 	// ObjectAvailable is omitted from artifact JSON; false observations already fail
 	// snapshot validation. Generation and immutable metadata remain bound here.
+	// Bind each claim's text by its digest, so the snapshot's size grows with
+	// the number of claims, not with how long each note is.
+	d.TargetText = TokenDigest(d.TargetText)
+	snap.Candidate.Claim.Text = TokenDigest(snap.Candidate.Claim.Text)
+	snap.Support = slices.Clone(snap.Support)
+	for i := range snap.Support {
+		snap.Support[i].Claim.Text = TokenDigest(snap.Support[i].Claim.Text)
+	}
 	data, err := json.Marshal(struct {
 		Draft    AdjudicationDraft
 		Snapshot adjudicationSnapshot

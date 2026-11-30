@@ -65,3 +65,9 @@ func TestClaimExcerptKeepsWholeRunes(t *testing.T) {
 	assert.Equal(t, 510, end-start)
 	assert.Equal(t, [2]int{3, 6}, func() [2]int { a, b := RuneSpan(text, 1, 7); return [2]int{a, b} }())
 }
+
+func TestClaimExcerptFindsNonASCIICaseMatch(t *testing.T) {
+	text := "# Notes\n" + strings.Repeat("filler words here. ", 300) + "\nLa grande ÉCOLE de Paris.\n"
+	start, end := ClaimExcerpt(text, "école", QueryTerms("école"), 600)
+	assert.Contains(t, text[start:end], "ÉCOLE")
+}

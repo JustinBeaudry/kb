@@ -1,6 +1,7 @@
 package domain
 
 import (
+	"regexp"
 	"strings"
 	"unicode"
 	"unicode/utf8"
@@ -136,22 +137,16 @@ func isHeading(line string) bool {
 	return n >= 1 && n <= 6 && (n == len(line) || line[n] == ' ' || line[n] == '\t')
 }
 
-// firstMatch is the byte offset of the earliest term or phrase in s, or -1.
-// Offsets come from an ASCII-only lowercase copy so they stay valid in s.
+// firstMatch is the byte offset in s of the earliest term or phrase, matched
+// with Unicode case folding, or -1.
 func firstMatch(s, query string, terms []string) int {
-	lower := []byte(s)
-	for i, b := range lower {
-		if 'A' <= b && b <= 'Z' {
-			lower[i] = b + 'a' - 'A'
-		}
-	}
 	at := -1
-	for _, t := range append([]string{strings.ToLower(query)}, terms...) {
+	for _, t := range append([]string{query}, terms...) {
 		if t == "" {
 			continue
 		}
-		if i := strings.Index(string(lower), t); i >= 0 && (at < 0 || i < at) {
-			at = i
+		if loc := regexp.MustCompile("(?i)" + regexp.QuoteMeta(t)).FindStringIndex(s); loc != nil && (at < 0 || loc[0] < at) {
+			at = loc[0]
 		}
 	}
 	return at

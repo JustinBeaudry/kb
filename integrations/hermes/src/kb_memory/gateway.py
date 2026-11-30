@@ -25,6 +25,7 @@ import httpx
 from pydantic import ValidationError
 
 from kb_memory.models import (
+    CLAIM_MAX_BYTES,
     FETCH_MAX_BYTES,
     ORIENT_MAX_BYTES,
     SEARCH_MAX_BYTES,
@@ -39,13 +40,15 @@ from kb_memory.models import (
     Scope,
     WireCandidateResult,
     WireCaptureReceipt,
+    WireEvidenceChunk,
     WireProblem,
     WireRetrievalResult,
 )
 
 _BEARER = re.compile(r"^[a-f0-9]{64}$")
 _PROBLEM_LIMIT = 65536
-_CANDIDATE_LIMIT = 65536
+# The receipt echoes the claim, so it fits a whole note with JSON escaping.
+_CANDIDATE_LIMIT = 4 * CLAIM_MAX_BYTES
 _TIMEOUT_SECONDS = 20.0
 
 # The only API paths this gateway may call. Everything else (publication,
@@ -58,6 +61,18 @@ ALLOWED_OPERATIONS = frozenset(
         ("POST", "/v1/candidates"),
     }
 )
+
+
+def _claim_excerpt(wire: WireEvidenceChunk) -> bool:
+    """A search chunk's passage is legitimate only as a labeled claim excerpt."""
+    p = wire.passage
+    return (
+        p is not None
+        and "claim_excerpt" in wire.warnings
+        and "partial_source_passage" not in wire.warnings
+        and p.start_byte <= p.end_byte <= p.source_bytes <= CLAIM_MAX_BYTES
+        and p.end_byte - p.start_byte == len(wire.text.encode())
+    )
 
 
 class MemoryGateway(Protocol):
@@ -210,7 +225,11 @@ class HttpMemoryGateway:
         for wire in envelope.chunks:
             # Published (non-working) retrieval never legitimately returns task
             # candidates or source passages; fail closed instead of labeling them.
-            if wire.passage is not None or wire.claim_status not in ("verified", "disputed"):
+            # A long claim arrives as its best-matching section, labeled
+            # claim_excerpt, and that label reaches the model with the text.
+            if wire.claim_status not in ("verified", "disputed") or (
+                wire.passage is not None and not _claim_excerpt(wire)
+            ):
                 raise MemoryApiError(ErrorCode.UNAVAILABLE)
             chunks.append(wire.to_domain())
         return MemoryResult(
