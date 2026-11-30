@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, test } from "bun:test";
-import { mkdtempSync, rmSync } from "node:fs";
+import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { runCommand } from "citty";
 import { tmpdir } from "./fixtures/tmp";
@@ -211,4 +211,28 @@ test("onlyProject picks a single project and nothing else", () => {
   expect(onlyProject([])).toBeNull();
   expect(onlyProject(undefined)).toBeNull();
   expect(onlyProject([" "])).toBeNull();
+});
+
+describe("kb transfer preview with an existing manifest", () => {
+  test("refuses with output_exists before reading the vault or the server", async () => {
+    const dir = temp();
+    const manifest = join(dir, "import.json");
+    writeFileSync(manifest, "{}\n");
+    const gateway = new ProjectExports({ ok: true, value: ["demo"] });
+    const { exitCode, stderr } = await transfer(gateway, ["preview", "--vault", join(dir, "vault"), "--project", "demo", "--task", "import", "--select", "all", "--manifest", manifest]);
+    expect(exitCode).toBe(1);
+    const error = JSON.parse(stderr).error;
+    expect(error.code).toBe("output_exists");
+    expect(error.action).toMatch(/--manifest/);
+    expect(readFileSync(manifest, "utf8")).toBe("{}\n");
+  });
+
+  test("a preview that fails leaves no manifest behind", async () => {
+    const dir = temp();
+    const manifest = join(dir, "import.json");
+    const gateway = new ProjectExports({ ok: true, value: ["demo"] });
+    const { exitCode } = await transfer(gateway, ["preview", "--vault", join(dir, "missing-vault"), "--project", "demo", "--task", "import", "--select", "all", "--manifest", manifest]);
+    expect(exitCode).toBe(1);
+    expect(existsSync(manifest)).toBe(false);
+  });
 });

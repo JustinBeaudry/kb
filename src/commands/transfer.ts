@@ -1,5 +1,5 @@
 import { defineCommand } from "citty";
-import { readFileSync, writeFileSync } from "node:fs";
+import { closeSync, openSync, readFileSync, unlinkSync, writeFileSync } from "node:fs";
 import type { CredentialStore } from "../capture/types";
 import { HTTPTransferGateway } from "../gateways/memory.gateway";
 import { RemoteCredentials } from "../gateways/remote-credentials";
@@ -11,10 +11,10 @@ import { abortableSleep, MAX_SYNC_INTERVAL_MINUTES, MIN_SYNC_INTERVAL_MINUTES, s
 
 const actions: Record<TransferError["code"], string> = {
   invalid_input: "Check the command arguments: explicit vault, project, task and selected file IDs (--select all needs 1 to 1000 eligible files). --project may be left out of export and vault-sync only when the profile's credential is authorized for exactly one project and can read its status.",
-  approval_stale: "The manifest, selected sources or policy changed since approval. Run preview again and approve the new digest.",
+  approval_stale: "--approve must be the approval_digest that preview printed for this manifest. If it was, the manifest, selected sources or policy changed since; run preview again and approve the new digest.",
   policy_paused: "Capture policy is paused for this project; nothing was read or uploaded.",
   vault_unavailable: "The vault path is missing or unreadable.",
-  output_exists: "Choose a new, empty output path, or pass --resume to continue an interrupted export. vault-sync only writes to a new or empty folder, or one it created, and never over a note it did not write; rename that note to continue.",
+  output_exists: "preview never overwrites a manifest: delete the old one or choose a new --manifest path. For export, choose a new, empty output path, or pass --resume to continue an interrupted export. vault-sync only writes to a new or empty folder, or one it created, and never over a note it did not write; rename that note to continue.",
   sync_running: "Another vault-sync of this folder is running. Let it finish; a scheduled run tries again at its next interval.",
   credential_unavailable: "Sign both profiles in for this origin with kb remote login (the evidence profile asks for artifacts:write), or register a bearer with kb remote credential-set.",
   unauthorized: "Credential rejected or revoked; enroll and register a current client credential.",
@@ -162,10 +162,26 @@ export function createTransferCommand(dependencies: TransferDependencies = { cre
         const service = new TransferService(gateway, (p) => FileVaultRepository.open(p), (d) => new FileBundleWriter(d));
         if (action === "preview") {
           if (!args.vault || !args.project || !args.task || !args.select || !args.manifest) return report("invalid_input");
-          const result = await service.preview({ vaultPath: args.vault, scope: { project_id: args.project, task_id: args.task, ...(args.session ? { session_id: args.session } : {}) }, fileIds: args.select === "all" ? "all" : args.select.split(","), includeRaw: !!args["include-raw"], includeSessions: !!args["include-sessions"] });
-          if (!result.ok) return report(result.error.code);
-          writeFileSync(args.manifest, JSON.stringify(result.value, null, 2) + "\n", { flag: "wx", mode: 0o600 });
-          return emit({ approval_digest: result.value.digest, items: result.value.items.map((i) => ({ file_id: i.file_id, kind: i.kind, digest: i.digest, bytes: i.bytes })), omissions: result.value.omissions });
+          // Claim the manifest path before reading the vault or calling the server, so a
+          // second preview to the same path stops with a clear error instead of doing the work.
+          let fd: number;
+          try {
+            fd = openSync(args.manifest, "wx", 0o600);
+          } catch (error) {
+            if ((error as NodeJS.ErrnoException).code === "EEXIST") return report("output_exists");
+            throw error;
+          }
+          let written = false;
+          try {
+            const result = await service.preview({ vaultPath: args.vault, scope: { project_id: args.project, task_id: args.task, ...(args.session ? { session_id: args.session } : {}) }, fileIds: args.select === "all" ? "all" : args.select.split(","), includeRaw: !!args["include-raw"], includeSessions: !!args["include-sessions"] });
+            if (!result.ok) return report(result.error.code);
+            writeFileSync(fd, JSON.stringify(result.value, null, 2) + "\n");
+            written = true;
+            return emit({ approval_digest: result.value.digest, items: result.value.items.map((i) => ({ file_id: i.file_id, kind: i.kind, digest: i.digest, bytes: i.bytes })), omissions: result.value.omissions });
+          } finally {
+            closeSync(fd);
+            if (!written) unlinkSync(args.manifest);
+          }
         }
         if (action === "apply") {
           if (!args.manifest || !args.approve) return report("invalid_input");
