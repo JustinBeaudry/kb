@@ -7,7 +7,7 @@ import { runCommand } from "citty";
 import type { CaptureError, CredentialStore, Result } from "../src/capture/types";
 import { createTransferCommand } from "../src/commands/transfer";
 import { profileAccount } from "../src/services/remote.service";
-import { HTTPTransferGateway } from "../src/gateways/memory.gateway";
+import { HTTPTransferGateway, TRANSFER_ATTEMPTS } from "../src/gateways/memory.gateway";
 import { inertMarkdown, liveMarkdown, renderVaultPages, statusNote } from "../src/services/obsidian.service";
 import { FileBundleWriter, FileVaultRepository, type VaultEntry, type VaultError, type VaultRepository } from "../src/repositories/vault.repository";
 import {
@@ -717,6 +717,38 @@ describe("HTTP transfer gateway", () => {
       const result = await gw.submitCandidate({ claim_id: "c", text: "x", kind: "k", scope, evidence: [], depends_on: [], applicability: {} });
 
       expect(result.ok ? "ok" : result.error.code).toBe(want);
+    }
+  });
+
+  test("waits and resends when kb refuses before handling the request", async () => {
+    const statuses: [number, Record<string, string>][] = [[429, { "Retry-After": "1" }], [503, { "Retry-After": "30" }], [201, {}]];
+    const sent: number[] = [];
+    const waits: number[] = [];
+    const send = (async () => {
+      const [status, headers] = statuses[sent.length]!;
+      sent.push(status);
+      const body = status === 201 ? { schema_version: "3", claim: { claim_id: "c", revision: "r", claim_status: "candidate" } } : { code: "unavailable" };
+      return new Response(JSON.stringify(body), { status, headers });
+    }) as unknown as typeof fetch;
+    const gw = new HTTPTransferGateway("http://127.0.0.1:1", agent, collector, send, async (ms) => { waits.push(ms); });
+
+    const result = await gw.submitCandidate({ claim_id: "c", text: "x", kind: "k", scope, evidence: [], depends_on: [], applicability: {} });
+
+    expect(result).toEqual({ ok: true, value: { claim_id: "c", revision: "r", claim_status: "candidate" } });
+    expect(sent).toEqual([429, 503, 201]);
+    expect(waits).toEqual([1000, 30000]);
+  });
+
+  test("never resends a failure that may have committed, and gives up after a bounded number of tries", async () => {
+    for (const [status, headers, want] of [[503, {}, 1], [500, { "Retry-After": "1" }, 1], [429, { "Retry-After": "1" }, TRANSFER_ATTEMPTS]] as const) {
+      let sent = 0;
+      const send = (async () => { sent++; return new Response(JSON.stringify({ code: "unavailable" }), { status, headers }); }) as unknown as typeof fetch;
+      const gw = new HTTPTransferGateway("http://127.0.0.1:1", agent, collector, send, async () => undefined);
+
+      const result = await gw.submitCandidate({ claim_id: "c", text: "x", kind: "k", scope, evidence: [], depends_on: [], applicability: {} });
+
+      expect(result).toEqual({ ok: false, error: { code: "unavailable" } });
+      expect(sent).toBe(want);
     }
   });
 
