@@ -47,3 +47,10 @@ test("status accepts the server's advertised revision bound and rejects invalid 
   expect(parseRemoteStatus({ ...status, max_revision_bytes: 128 })?.max_revision_bytes).toBe(128);
   for (const bound of [0, -1, 1.5, "64", null]) expect(parseRemoteStatus({ ...status, max_revision_bytes: bound })).toBeNull();
 });
+
+test("a partial passage carries a label saying which kind it is", () => {
+  const chunk = { ...candidate.chunks[0], text: "a", passage: { start_byte: 5, end_byte: 6, source_bytes: 900 } };
+  expect(parseRemoteEnvelope({ ...candidate, chunks: [chunk] })).toBeNull();
+  expect(parseRemoteEnvelope({ ...candidate, chunks: [{ ...chunk, warnings: ["unverified_task_candidate", "claim_excerpt"] }] })).not.toBeNull();
+  expect(parseRemoteEnvelope({ ...candidate, chunks: [{ ...chunk, warnings: ["unverified_task_candidate", "partial_source_passage"] }] })).not.toBeNull();
+});

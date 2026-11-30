@@ -712,3 +712,35 @@ func TestMemoryAPINestedShapesRejectUnpairedSurrogates(t *testing.T) {
 		})
 	}
 }
+
+// A long claim arrives in search as its best-matching section, labeled
+// claim_excerpt with its byte span. Any other passage on a search chunk, or an
+// excerpt claiming a source larger than a claim may be, is refused.
+func TestMemoryAPISearchAcceptsOnlyLabeledClaimExcerpts(t *testing.T) {
+	search := strings.Replace(retrievalBody, `"claim_status":"candidate"`, `"claim_status":"verified"`, 1)
+	excerpt := strings.Replace(search, `"partial_source_passage"`, `"claim_excerpt"`, 1)
+	for _, tc := range []struct {
+		name, body string
+		valid      bool
+	}{
+		{"labeled excerpt", excerpt, true},
+		{"excerpt of a whole note", strings.Replace(excerpt, `"source_bytes":40000`, `"source_bytes":1048576`, 1), true},
+		{"unlabeled passage", strings.Replace(search, `,"partial_source_passage"`, ``, 1), false},
+		{"source passage label", search, false},
+		{"both labels", strings.Replace(excerpt, `"claim_excerpt"`, `"claim_excerpt","partial_source_passage"`, 1), false},
+		{"excerpt over claim limit", strings.Replace(excerpt, `"source_bytes":40000`, `"source_bytes":1048577`, 1), false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			api := (&apiFixture{status: http.StatusOK, body: tc.body}).serve(t)
+			got, err := api.Retrieve(t.Context(), domain.RetrievalRequest{Scope: domain.Scope{ProjectID: "demo"}, Mode: domain.RetrievalOrientation, BudgetBytes: 4000, MaxDepth: 0, MaxVisited: 9, Query: "q"})
+			if !tc.valid {
+				require.ErrorIs(t, err, domain.ErrUnavailable)
+				return
+			}
+			require.NoError(t, err)
+			require.Len(t, got.Chunks, 1)
+			require.NotNil(t, got.Chunks[0].Passage)
+			assert.Contains(t, got.Chunks[0].Warnings, "claim_excerpt")
+		})
+	}
+}

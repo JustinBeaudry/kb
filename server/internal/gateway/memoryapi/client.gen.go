@@ -761,7 +761,9 @@ type CandidateInput struct {
 
 	// Scope Request scope. project_id may be omitted only when the authenticated credential is authorized for exactly one project; the server then uses that project and authorizes it as if it were named. A credential authorized for several projects, or none, is refused with invalid_input.
 	Scope RequestScope `json:"scope"`
-	Text  string       `json:"text"`
+
+	// Text A whole note may be one claim. Search shows the section of a long claim that matches the query; search with the claim's id to read all of it.
+	Text string `json:"text"`
 }
 
 // CandidateResult defines model for CandidateResult.

@@ -95,7 +95,17 @@ func (r *RetrievalRepository) Seeds(ctx context.Context, tx domain.Tx, scope dom
 		if len(exact) > 0 {
 			return decodeClaims(exact, nil)
 		}
-		where = "(" + where + ") AND ($query='' OR toLower(c.text) CONTAINS $query OR c.id=$exact OR c.claimID=$exact)"
+		// Rank by domain.Relevance: one point per distinct query term in the
+		// text, and the term count again for the whole query as a phrase. A
+		// claim matches with most of the query's terms, best first.
+		terms := domain.QueryTerms(query)
+		params["terms"], params["need"] = terms, domain.RelevanceThreshold(len(terms))
+		rows, e := r.query(ctx, tx, `MATCH (c:ClaimRevision) WHERE c.data IS NOT NULL AND (`+where+`)
+WITH c, toLower(c.text) AS t
+WITH c, size([w IN $terms WHERE t CONTAINS w]) + CASE WHEN $query<>'' AND t CONTAINS $query THEN CASE WHEN size($terms) > 0 THEN size($terms) ELSE 1 END ELSE 0 END AS score
+WHERE $query='' OR score >= $need
+RETURN c.data ORDER BY score DESC, c.id LIMIT $limit`, params)
+		return decodeClaims(rows, e)
 	}
 	// LIMIT executes before JSON decoding. Returned records, including those later
 	// rejected by eligibility, count against the service's examined-record bound.

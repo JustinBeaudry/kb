@@ -4,7 +4,7 @@ import type { Result } from "../capture/types";
 import { operations, type ArtifactInput, type CandidateInput, type CompleteArtifactInput, type ExportInput, type OrientInput, type SearchInput, type FetchEvidenceQuery } from "../generated/memory-api";
 import { parseRemoteEnvelope, parseRemoteStatus, type RemoteEnvelope, type RemoteStatus } from "../lib/remote-envelope";
 import type { FetchInput, MemoryGateway, RemoteError, RemoteResult, RetrievalInput } from "../services/remote.service";
-import type { CandidateSubmission, EvidenceStage, ExportedClaim, ExportPage, ExportScope, GatewayError, TransferGateway, TransferPolicy } from "../services/transfer.service";
+import { MAX_CLAIM_TEXT_BYTES, type CandidateSubmission, type EvidenceStage, type ExportedClaim, type ExportPage, type ExportScope, type GatewayError, type TransferGateway, type TransferPolicy } from "../services/transfer.service";
 
 export function canonicalOrigin(value: string): string | null {
   try {
@@ -53,7 +53,9 @@ function validRetrievalForRequest(value: RemoteEnvelope, input: RetrievalInput, 
   // session of the same project/task is legitimate, but its evidence IDs are not.
   if (checkpoint && (checkpoint.scope.project_id !== input.scope.project_id || checkpoint.scope.task_id !== input.scope.task_id || checkpoint.evidence_revision_ids.length !== 0)) return false;
   return value.chunks.every((chunk) => {
-    if (chunk.passage) return false;
+    // A claim's passage is the part of a long claim's text this page shows;
+    // it is never a source passage.
+    if (chunk.passage && (!chunk.warnings.includes("claim_excerpt") || chunk.warnings.includes("partial_source_passage") || chunk.passage.source_bytes > MAX_CLAIM_TEXT_BYTES)) return false;
     if (chunk.claim_status === "verified" || chunk.claim_status === "disputed") return true;
     // A candidate is the task's own in working retrieval, or one of the
     // project's shared candidates elsewhere, and is labeled unverified either way.
@@ -197,7 +199,7 @@ export class HTTPTransferGateway implements TransferGateway {
   }
   async submitCandidate(input: CandidateSubmission): Promise<Result<{ claim_id: string; revision: string; claim_status: string }, GatewayError>> {
     const wire: CandidateInput = { claim_id: input.claim_id, text: input.text, kind: input.kind, scope: input.scope, evidence: input.evidence, depends_on: input.depends_on, applicability: input.applicability };
-    const result = await this.call(this.agentToken, "POST", operations.submitCandidate.path, wire, 201, 262144);
+    const result = await this.call(this.agentToken, "POST", operations.submitCandidate.path, wire, 201, 4 * MAX_CLAIM_TEXT_BYTES);
     if (!result.ok) return result;
     const c = result.value.claim;
     if (!c || typeof c !== "object" || !("claim_id" in c) || typeof c.claim_id !== "string" || !("revision" in c) || typeof c.revision !== "string" || !("claim_status" in c) || typeof c.claim_status !== "string") return fail("unavailable");
@@ -211,7 +213,7 @@ export class HTTPTransferGateway implements TransferGateway {
   }
   async exportPage(input: { scope: ExportScope; continuation?: string }): Promise<Result<ExportPage, GatewayError>> {
     const wire: ExportInput = input;
-    const result = await this.call(this.agentToken, "POST", operations.exportMemory.path, wire, 200, 4 * 1024 * 1024);
+    const result = await this.call(this.agentToken, "POST", operations.exportMemory.path, wire, 200, 16 * 1024 * 1024);
     if (!result.ok) return result;
     const { claims, omitted, completeness, continuation } = result.value;
     if (!Array.isArray(claims) || typeof omitted !== "number" || (completeness !== "complete" && completeness !== "partial" && completeness !== "withheld") || (continuation !== undefined && typeof continuation !== "string")) return fail("unavailable");

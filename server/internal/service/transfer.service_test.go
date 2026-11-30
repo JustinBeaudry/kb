@@ -153,6 +153,36 @@ func TestTransferExport(t *testing.T) {
 	})
 }
 
+func TestTransferExportBoundsPageBytesForWholeNotes(t *testing.T) {
+	scope := domain.Scope{ProjectID: "demo"}
+	var claims []domain.ClaimRevision
+	for _, id := range []string{"a", "b", "c", "d"} {
+		c := exportClaim(id, domain.ClaimVerified, domain.TrustSubmitted)
+		c.Text = strings.Repeat("n", domain.MaxClaimTextBytes)
+		claims = append(claims, c)
+	}
+	s, _ := newTransferFixture(t, claims...)
+	var got []string
+	continuation := ""
+	for pages := 0; ; pages++ {
+		require.Less(t, pages, 10)
+		page, err := s.Export(t.Context(), exportPrincipal("agent"), scope, continuation)
+		require.NoError(t, err)
+		require.NotEmpty(t, page.Claims, "every page advances")
+		text := 0
+		for _, c := range page.Claims {
+			text += len(c.Claim.Text)
+			got = append(got, c.Claim.ClaimID)
+		}
+		assert.LessOrEqual(t, text, ExportPageBytes)
+		if page.Continuation == "" {
+			break
+		}
+		continuation = page.Continuation
+	}
+	assert.Equal(t, []string{"a", "b", "c", "d"}, got)
+}
+
 func TestTransferExportResumesAndAuthorizesEachChunk(t *testing.T) {
 	scope := domain.Scope{ProjectID: "demo"}
 	var claims []domain.ClaimRevision

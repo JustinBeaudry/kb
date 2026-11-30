@@ -86,7 +86,7 @@ func validateAdjudication(d AdjudicationDraft) error {
 		}
 		return nil
 	}
-	if d.Action != "verify" || domain.ValidateIDs(d.TargetID, d.TargetText, d.TargetKind) != nil || len(d.TargetText) > 16384 || !utf8.ValidString(d.TargetText) || len(d.Excerpts) < 1 {
+	if d.Action != "verify" || domain.ValidateIDs(d.TargetID, d.TargetText, d.TargetKind) != nil || len(d.TargetText) > domain.MaxClaimTextBytes || !utf8.ValidString(d.TargetText) || len(d.Excerpts) < 1 {
 		return domain.ErrInvalidInput
 	}
 	seen := map[string]bool{}

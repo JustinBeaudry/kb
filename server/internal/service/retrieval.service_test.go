@@ -534,8 +534,8 @@ func TestWorkingCheckpointDoesNotStrandFirstClaim(t *testing.T) {
 	r.BudgetBytes = 1800
 	f.snapshot.TaskOwner = p.ClientID
 	f.snapshot.TaskHead = "head"
-	f.checkpoint = domain.Checkpoint{ID: "cp", Revision: "head", Scope: r.Scope, Objective: strings.Repeat("c", 600)}
-	f.claims = []domain.ClaimRevision{{ClaimID: "claim", Revision: "rev", Text: strings.Repeat("x", 850), Scope: r.Scope, Status: domain.ClaimCandidate}}
+	f.checkpoint = domain.Checkpoint{ID: "cp", Revision: "head", Scope: r.Scope, Objective: strings.Repeat("c", 900)}
+	f.claims = []domain.ClaimRevision{{ClaimID: "claim", Revision: "rev", Text: strings.Repeat("x", 500), Scope: r.Scope, Status: domain.ClaimCandidate}}
 	f.eligible["rev"] = true
 	first, err := s.Retrieve(t.Context(), p, r)
 	require.NoError(t, err)
@@ -552,7 +552,7 @@ func TestWorkingCheckpointDoesNotStrandFirstClaim(t *testing.T) {
 	assert.LessOrEqual(t, wireLen(t, second), r.BudgetBytes)
 }
 
-func TestWorkingCheckpointContinuationRejectsClaimLargerThanPage(t *testing.T) {
+func TestWorkingCheckpointExcerptsClaimLargerThanPage(t *testing.T) {
 	s, f, p, r := retrievalSetup(t)
 	r.Mode = domain.RetrievalWorking
 	r.Scope.TaskID = "task"
@@ -562,13 +562,19 @@ func TestWorkingCheckpointContinuationRejectsClaimLargerThanPage(t *testing.T) {
 	f.checkpoint = domain.Checkpoint{ID: "cp", Revision: "head", Scope: r.Scope, Objective: "resume"}
 	f.claims = []domain.ClaimRevision{{ClaimID: "claim", Revision: "rev", Text: strings.Repeat("x", 3000), Scope: r.Scope, Status: domain.ClaimCandidate}}
 	f.eligible["rev"] = true
+	// A claim longer than the page is shown as an excerpt beside task state
+	// instead of being stranded behind a continuation it can never fit.
 	first, err := s.Retrieve(t.Context(), p, r)
 	require.NoError(t, err)
-	require.NotEmpty(t, first.Continuation)
-	r.Continuation = first.Continuation
-	second, err := s.Retrieve(t.Context(), p, r)
-	assert.ErrorIs(t, err, domain.ErrBudget)
-	assert.Empty(t, second.Chunks)
+	require.NotNil(t, first.TaskCheckpoint)
+	require.Len(t, first.Chunks, 1)
+	assert.Empty(t, first.Continuation)
+	c := first.Chunks[0]
+	assert.Contains(t, c.Warnings, "claim_excerpt")
+	require.NotNil(t, c.Passage)
+	assert.Equal(t, domain.Passage{StartByte: 0, EndByte: int64(len(c.Text)), SourceBytes: 3000}, *c.Passage)
+	assert.Equal(t, domain.ExcerptBytes(r.BudgetBytes), len(c.Text))
+	assert.LessOrEqual(t, wireLen(t, first), r.BudgetBytes)
 }
 
 func TestWorkingCheckpointThatFitsOnlyWithoutCursorIsStillReturned(t *testing.T) {

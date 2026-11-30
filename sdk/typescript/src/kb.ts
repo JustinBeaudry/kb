@@ -155,6 +155,7 @@ export type SubmittedEvidenceRef = {
 export type CandidateInput = {
   claim_id: OpaqueID;
   expected_revision?: OpaqueID;
+  /** A whole note may be one claim. Search shows the section of a long claim that matches the query; search with the claim's id to read all of it. */
   text: string;
   kind: string;
   scope: RequestScope;

@@ -101,7 +101,9 @@ export interface TransferGateway {
 }
 
 const MAX_SELECTION = 1000;
-const MAX_CANDIDATE_TEXT_BYTES = 16384;
+/** A whole note may be one claim; the server stores it whole and searches it
+ * by section. Matches the server's MaxClaimTextBytes. */
+export const MAX_CLAIM_TEXT_BYTES = 1024 * 1024;
 const MAX_LOCATOR_BYTES = 4096;
 const MAX_EXPORT_PAGES = 100_000;
 const CLAIM_STATUSES = new Set(["candidate", "verified", "superseded", "disputed", "invalidated", "rejected"]);
@@ -263,7 +265,7 @@ export class TransferService {
       const exported = entry.kind === "curated" ? exportProvenance(text) : undefined;
       const body = exported ? exported.body : text;
       if (body.trim().length === 0) { omit("empty"); continue; }
-      if (Buffer.byteLength(body) > MAX_CANDIDATE_TEXT_BYTES) { omit("too_large_for_candidate"); continue; }
+      if (Buffer.byteLength(body) > MAX_CLAIM_TEXT_BYTES) { omit("too_large_for_candidate"); continue; }
       const locator = locatorFor(id, digest, read.value.byteLength, exported?.provenance);
       if (!locator) { omit("too_large_for_candidate"); continue; }
       seen.add(digest);

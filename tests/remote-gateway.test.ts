@@ -170,6 +170,8 @@ test("retrieval rejects results outside the requested mode and scope", async () 
     { name: "candidate lacks task scope", operation: "search", input: { ...base, scope: { project_id: "project", task_id: "", session_id: "current" }, mode: "working" }, response: resultWith(candidate) },
     { name: "source warning is not a working candidate label", operation: "search", input: { ...base, mode: "working" }, response: resultWith({ ...candidate, warnings: ["source_evidence_is_not_a_verified_claim"] }) },
     { name: "retrieval passage", operation: "search", input: base, response: resultWith({ ...claim, text: "x", passage: { start_byte: 0, end_byte: 1, source_bytes: 1 } }) },
+    { name: "excerpt labeled as source passage", operation: "search", input: base, response: resultWith({ ...claim, text: "x", warnings: ["claim_excerpt", "partial_source_passage"], passage: { start_byte: 0, end_byte: 1, source_bytes: 100 } }) },
+    { name: "excerpt over claim limit", operation: "search", input: base, response: resultWith({ ...claim, text: "x", warnings: ["claim_excerpt"], passage: { start_byte: 0, end_byte: 1, source_bytes: 1024 * 1024 + 1 } }) },
     { name: "visited beyond request", operation: "search", input: { ...base, max_visited: 1 }, response: { ...resultWith(), visited: 2 } },
     { name: "search checkpoint in evidence mode", operation: "search", input: base, response: { ...resultWith(), task_checkpoint: taskCheckpoint } },
     { name: "explicit evidence checkpoint", operation: "orient", input: { ...base, mode: "evidence" }, response: { ...resultWith(), task_checkpoint: taskCheckpoint } },
@@ -226,5 +228,16 @@ test("fetch rejects unrelated retrieval state", async () => {
   for (const extra of [{ visited: 1 }, { task_checkpoint: taskCheckpoint }, { truncated: true, task_state_omitted: true }]) {
     body = { ...resultWith(chunk), visited: 0, ...extra };
     expect(await api.fetch(input)).toEqual(rejected);
+  }
+});
+
+test("search accepts the matching section of a long claim labeled claim_excerpt", async () => {
+  const excerpt = { ...claim, text: "## Ships\nThe fleet", warnings: ["claim_excerpt"], passage: { start_byte: 120, end_byte: 138, source_bytes: 1024 * 1024 } };
+  const send: typeof fetch = Object.assign(async () => Response.json(resultWith(excerpt)), { preconnect: fetch.preconnect });
+  const api = new HTTPMemoryGateway("https://example.com", token, send);
+  for (const operation of ["orient", "search"] as const) {
+    const response = await api[operation]({ scope: { project_id: "project", task_id: "task" }, budget_bytes: 4096, query: "fleet" });
+    expect(response.ok, operation).toBe(true);
+    if (response.ok) expect(response.value.chunks[0]?.passage).toEqual(excerpt.passage);
   }
 });

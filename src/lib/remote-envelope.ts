@@ -35,7 +35,7 @@ function chunk(x: unknown): boolean {
   if (x.passage !== undefined) {
     const p = x.passage;
     if (!obj(p) || !keys(p, ["start_byte", "end_byte", "source_bytes"]) || !int(p.start_byte) || !int(p.end_byte) || !int(p.source_bytes) || p.start_byte > p.end_byte || p.end_byte > p.source_bytes || p.source_bytes > 8 * 1024 * 1024 || !wellFormed(x.text) || p.end_byte - p.start_byte !== Buffer.byteLength(x.text)) return false;
-    if ((p.start_byte !== 0 || p.end_byte !== p.source_bytes) && !x.warnings.includes("partial_source_passage")) return false;
+    if ((p.start_byte !== 0 || p.end_byte !== p.source_bytes) && !x.warnings.includes("partial_source_passage") && !x.warnings.includes("claim_excerpt")) return false;
   }
   return true;
 }

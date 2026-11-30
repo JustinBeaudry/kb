@@ -77,8 +77,11 @@ func configuredServer(identity IdentityService, capture CaptureService, checkpoi
 		}
 		if he, ok := err.(*echo.HTTPError); ok && he.Code == 413 {
 			action := "Limit request bodies to 65536 bytes."
-			if c.Path() == "/v1/artifacts" {
+			switch c.Path() {
+			case "/v1/artifacts":
 				action = "Split evidence into chunks of at most 8388608 decoded bytes."
+			case "/v1/candidates", RemoteMCPPath:
+				action = "Limit request bodies to 4194304 bytes; a claim's text may be at most 1048576 bytes."
 			}
 			_ = writeProblem(c, 413, "invalid_input", "Request too large.", action)
 			return
@@ -91,9 +94,15 @@ func configuredServer(identity IdentityService, capture CaptureService, checkpoi
 	}}), func(next echo.HandlerFunc) echo.HandlerFunc {
 		small := middleware.BodyLimit("64K")(next)
 		artifact := middleware.BodyLimit("11206656")(next)
+		// A claim's text may be a whole note (domain.MaxClaimTextBytes), with
+		// room for JSON escaping and the rest of the request.
+		note := middleware.BodyLimit("4M")(next)
 		return func(c echo.Context) error {
 			if capture != nil && c.Request().Method == "POST" && c.Path() == "/v1/artifacts" {
 				return artifact(c)
+			}
+			if c.Request().Method == "POST" && (c.Path() == "/v1/candidates" || c.Path() == RemoteMCPPath) {
+				return note(c)
 			}
 			return small(c)
 		}
