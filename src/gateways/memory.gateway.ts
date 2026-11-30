@@ -73,21 +73,37 @@ function passageOffset(cursor: string): number | null {
     return payload.o;
   } catch { return null; }
 }
+type MemoryRequestOptions = {
+  signal?: AbortSignal;
+  waitForAdmission?: (ms: number) => Promise<void>;
+};
+
 export class HTTPMemoryGateway implements MemoryGateway {
   private readonly origin: string;
-  constructor(origin: string, private readonly token: string, private readonly send: typeof fetch = fetch) {
+  constructor(origin: string, private readonly token: string, private readonly send: typeof fetch = fetch, private readonly options: MemoryRequestOptions = {}) {
     const normalized = canonicalOrigin(origin);
     if (!normalized || !validBearer(token)) throw Error("invalid configuration");
     this.origin = normalized;
   }
   private async request(path: string, body: OrientInput | SearchInput | undefined, budget: number): Promise<RemoteResult<unknown>> {
     try {
-      const response = await this.send(this.origin + path, {
-        method: body === undefined ? "GET" : "POST",
-        headers: { Authorization: `Bearer ${this.token}`, "Content-Type": "application/json", "X-Request-Id": randomUUID() },
-        body: body === undefined ? undefined : JSON.stringify(body),
-        redirect: "error", signal: AbortSignal.timeout(20_000),
-      });
+      const payload = body === undefined ? undefined : JSON.stringify(body);
+      const { signal, waitForAdmission } = this.options;
+      let response: Response;
+      for (let attempt = 0; ; attempt++) {
+        const timeout = AbortSignal.timeout(20_000);
+        response = await this.send(this.origin + path, {
+          method: body === undefined ? "GET" : "POST",
+          headers: { Authorization: `Bearer ${this.token}`, "Content-Type": "application/json", "X-Request-Id": randomUUID() },
+          body: payload,
+          redirect: "error", signal: signal ? AbortSignal.any([signal, timeout]) : timeout,
+        });
+        if (!waitForAdmission || attempt + 1 === TRANSFER_ATTEMPTS) break;
+        const delay = retryWaitMs(response, attempt);
+        if (delay === undefined) break;
+        await response.body?.cancel().catch(() => undefined);
+        await waitForAdmission(delay);
+      }
       if (response.status >= 300 && response.status < 400) return fail("unavailable");
       if (response.status === 200) return { ok: true, value: await readJSON(response, budget) };
       let code: string | undefined, field: string | undefined;
@@ -155,12 +171,19 @@ const MAX_RETRY_WAIT_MS = 30_000;
  * a refusal that is safe to resend. 429 comes from the per-credential rate
  * guard and 503 with Retry-After from maintenance admission, both of which
  * refuse before the request is handled; any other failure may have committed. */
-export function retryWaitMs(response: Response, attempt: number): number | undefined {
-  const header = response.headers.get("Retry-After");
-  if (response.status !== 429 && !(response.status === 503 && header !== null)) return undefined;
-  const seconds = header !== null && /^\d{1,6}$/.test(header.trim()) ? Number(header.trim()) : undefined;
+export function admissionRetryWaitMs(status: number, seconds: number | undefined, attempt: number): number | undefined {
+  if (status !== 429 && !(status === 503 && seconds !== undefined)) return undefined;
+  const serverDelay = (seconds ?? 0) * 1000;
+  if (serverDelay > MAX_RETRY_WAIT_MS) return undefined;
   const backoff = Math.min(1000 * 2 ** attempt, MAX_RETRY_WAIT_MS);
-  return Math.min(Math.max(seconds !== undefined ? seconds * 1000 : 0, backoff), MAX_RETRY_WAIT_MS);
+  return Math.max(serverDelay, backoff);
+}
+
+export function retryWaitMs(response: Response, attempt: number): number | undefined {
+  const header = response.headers.get("Retry-After")?.trim();
+  if (header !== undefined && !/^\d+$/.test(header)) return undefined;
+  const seconds = header === undefined ? undefined : Number(header);
+  return admissionRetryWaitMs(response.status, seconds, attempt);
 }
 
 const realWait = (ms: number) => new Promise<void>((resolve) => setTimeout(resolve, ms));

@@ -72,3 +72,6 @@ var OAuthGrants string
 //
 //go:embed 017_owner_judgment_review.cypher
 var OwnerJudgmentReview string
+
+//go:embed 018_clips.cypher
+var Clips string

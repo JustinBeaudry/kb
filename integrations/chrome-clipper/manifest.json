@@ -1,0 +1,41 @@
+{
+  "manifest_version": 3,
+  "name": "KB Web Clipper",
+  "version": "0.1.0",
+  "description": "Save a web article or selection to remote KB as Markdown.",
+  "minimum_chrome_version": "116",
+  "permissions": [
+    "activeTab",
+    "scripting",
+    "storage",
+    "identity"
+  ],
+  "optional_host_permissions": [
+    "https://*/*",
+    "http://127.0.0.1/*",
+    "http://[::1]/*"
+  ],
+  "key": "MIIBIjANBgkqhkiG9w0BAQEFAAOCAQ8AMIIBCgKCAQEAyuIp7lxVQchtAYzlQphe/7iGmZbl25FYIknI63yj6wizxQtdw1DdPodjynlqwPLwMdv+D5QYRXGtkQjh1Ganzsx4Qm9nFhd4MjTP63HnjZKH2Snt6TocDDNcEcbA9NgTejKYiiLJF57SuG82pNIfvqYeTO10Rfv48WRKSpNDdlao1cx6f4i00DxiPlFY/uE6x1pwpBdnuOfS4FnugaSjrcLxgRV5dsOlBiZP62JuolIPx60LT770sUkFIfdtk4ZjkMDg8Eh0Gg6Eqla5pEUeKQS48Ufw1tEp88ecgKmimErx7M+Blq28QZJTWrgEFLSpt+AEL5WFQz4J5bAlUCODrQIDAQAB",
+  "background": {
+    "service_worker": "service-worker.js",
+    "type": "module"
+  },
+  "action": {
+    "default_title": "Open KB Web Clipper",
+    "default_popup": "popup.html"
+  },
+  "icons": {
+    "16": "icons/icon-16.png",
+    "32": "icons/icon-32.png",
+    "48": "icons/icon-48.png",
+    "128": "icons/icon-128.png"
+  },
+  "commands": {
+    "_execute_action": {
+      "suggested_key": {
+        "default": "Ctrl+Shift+Y",
+        "mac": "Command+Shift+Y"
+      }
+    }
+  }
+}

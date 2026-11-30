@@ -32,7 +32,7 @@ func (r *LifecycleRepository) query(ctx context.Context, tx domain.Tx, q string,
 }
 func (r *LifecycleRepository) Select(ctx context.Context, tx domain.Tx, v domain.DeleteSelection) (domain.DeletionManifest, error) {
 	m := domain.DeletionManifest{ProjectID: v.ProjectID, Sessions: slices.Clone(v.SessionIDs), Tasks: slices.Clone(v.TaskIDs)}
-	rows, err := r.query(ctx, tx, `MATCH (n) WHERE (n:Artifact OR n:Event OR n:ClaimRevision OR n:Checkpoint) AND n.projectID=$project AND (n.id IN $ids OR n.claimID IN $ids OR n.sessionID IN $sessions OR n.taskID IN $tasks) RETURN n.id,coalesce(n.claimID,'') ORDER BY n.id LIMIT 1001`, map[string]any{"project": v.ProjectID, "ids": v.IDs, "sessions": v.SessionIDs, "tasks": v.TaskIDs})
+	rows, err := r.query(ctx, tx, `MATCH (n) WHERE (n:Artifact OR n:Event OR n:ClaimRevision OR n:Checkpoint OR n:Clip) AND n.projectID=$project AND (n.id IN $ids OR n.claimID IN $ids OR n.sessionID IN $sessions OR n.taskID IN $tasks) RETURN n.id,coalesce(n.claimID,'') ORDER BY n.id LIMIT 1001`, map[string]any{"project": v.ProjectID, "ids": v.IDs, "sessions": v.SessionIDs, "tasks": v.TaskIDs})
 	if err != nil {
 		return m, err
 	}
@@ -96,7 +96,7 @@ func (r *LifecycleRepository) Select(ctx context.Context, tx domain.Tx, v domain
 		}
 		return changed, nil
 	}
-	rows, err = r.query(ctx, tx, `MATCH (a:Artifact {projectID:$project}) WHERE a.id IN $ids OR EXISTS {MATCH (c:ClaimRevision)-[:EVIDENCE]->(a) WHERE c.id IN $ids OR c.claimID IN $ids} OR EXISTS {MATCH (e:Event) WHERE e.id IN $ids AND e.payloadArtifactID=a.id} RETURN a.id,a.generation,a.digest ORDER BY a.id LIMIT 1001`, map[string]any{"project": v.ProjectID, "ids": explicit})
+	rows, err = r.query(ctx, tx, `MATCH (a:Artifact {projectID:$project}) WHERE a.id IN $ids OR EXISTS {MATCH (clip:Clip {projectID:$project,artifactID:a.id}) WHERE clip.id IN $ids} OR EXISTS {MATCH (c:ClaimRevision)-[:EVIDENCE]->(a) WHERE c.id IN $ids OR c.claimID IN $ids} OR EXISTS {MATCH (e:Event) WHERE e.id IN $ids AND e.payloadArtifactID=a.id} RETURN a.id,a.generation,a.digest ORDER BY a.id LIMIT 1001`, map[string]any{"project": v.ProjectID, "ids": explicit})
 	if err != nil {
 		return m, err
 	}
@@ -202,6 +202,7 @@ func (r *LifecycleRepository) Begin(ctx context.Context, tx domain.Tx, op domain
 		`MATCH (n) WHERE n.projectID=$project AND n.id IN $ids SET n.deletionOperation=$id`,
 		`MATCH (l:ExcerptLineage)-[:PINS_SOURCE|PINS_EXCERPT]->(a:Artifact) WHERE a.projectID=$project AND a.id IN $ids SET l.deletionOperation=$id`,
 		`MATCH (a:Artifact {projectID:$project}) WHERE a.id IN $ids SET a.state='deleted',a.available=false,a.deletionOperation=$id`,
+		`MATCH (c:Clip {projectID:$project}) WHERE c.id IN $ids OR c.artifactID IN $ids OR c.taskID IN $tasks OR c.digest IN $digests SET c.status='deleted' REMOVE c.data`,
 		`MATCH (c:ClaimRevision {projectID:$project}) WHERE c._lifecycleAffected=true SET c.valid=false,c.status='invalidated',c.deletionOperation=$id`,
 		`MATCH (p:Publication) MATCH (c:ClaimRevision {id:p.claimRevision,projectID:$project}) WHERE c._lifecycleAffected=true SET p.valid=false,p.deletionOperation=$id`,
 		`MATCH (d:PreparedDerivation) WHERE d.projectID=$project AND (d.sourceArtifactID IN $ids OR d.excerptArtifactID IN $ids OR d.supportRevision IN $ids OR EXISTS {MATCH (c:ClaimRevision {id:d.supportRevision}) WHERE c._lifecycleAffected=true}) SET d.state='deleted'`,
@@ -668,7 +669,7 @@ func (r *LifecycleRepository) ReindexLegacy(ctx context.Context, tx domain.Tx, l
 // Initializing a new namespace is never a restore repair. Only an empty source
 // graph with no prior deletion/barrier history qualifies as a fresh installation.
 func (r *LifecycleRepository) CanInitializeJournal(ctx context.Context, tx domain.Tx) error {
-	rows, err := r.query(ctx, tx, `MATCH (o:OwnerState {id:'owner'}) RETURN coalesce(o.journalBarrier,'')='',NOT EXISTS {MATCH (n) WHERE n:Artifact OR n:Event OR n:Checkpoint OR n:ClaimRevision OR n:Publication OR n:DeletionOperation OR n:Tombstone OR n:SourceTombstone OR n:SessionTombstone OR n:TaskTombstone OR n:PreparedDerivation}`, nil)
+	rows, err := r.query(ctx, tx, `MATCH (o:OwnerState {id:'owner'}) RETURN coalesce(o.journalBarrier,'')='',NOT EXISTS {MATCH (n) WHERE n:Artifact OR n:Clip OR n:Event OR n:Checkpoint OR n:ClaimRevision OR n:Publication OR n:DeletionOperation OR n:Tombstone OR n:SourceTombstone OR n:SessionTombstone OR n:TaskTombstone OR n:PreparedDerivation}`, nil)
 	if err != nil {
 		return err
 	}

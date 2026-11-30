@@ -291,3 +291,11 @@ from a single run means the export was partial: pages were kept, not removed.
 
 Actual migration of the owner's vaults waits for onboarding selection. Tests use
 synthetic vaults only.
+
+## Clip inbox schema and backups
+
+The `018_clips.cypher` migration changes the backup schema digest. After
+deploying the migration, take a new baseline backup and verify its inventory
+and readability through the [recovery runbook](recovery.md). Keep the prior
+baseline for its matching server version according to the existing retention
+policy.

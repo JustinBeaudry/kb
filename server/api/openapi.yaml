@@ -646,6 +646,171 @@
           }
         }
       }
+    },
+    "/v1/clips": {
+      "post": {
+        "operationId": "stageClip",
+        "responses": {
+          "201": {
+            "description": "Success from an implemented operation only.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ClipStageResult"
+                }
+              }
+            }
+          },
+          "default": {
+            "$ref": "#/components/responses/Problem"
+          }
+        },
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ClipStageInput"
+              }
+            }
+          }
+        }
+      },
+      "get": {
+        "operationId": "listClips",
+        "responses": {
+          "200": {
+            "description": "Success from an implemented operation only.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ClipListResult"
+                }
+              }
+            }
+          },
+          "default": {
+            "$ref": "#/components/responses/Problem"
+          }
+        },
+        "parameters": [
+          {
+            "name": "project_id",
+            "in": "query",
+            "schema": {
+              "$ref": "#/components/schemas/OpaqueID"
+            }
+          },
+          {
+            "name": "status",
+            "in": "query",
+            "schema": {
+              "$ref": "#/components/schemas/ClipStatus"
+            }
+          },
+          {
+            "name": "after",
+            "in": "query",
+            "schema": {
+              "type": "string",
+              "maxLength": 512
+            }
+          },
+          {
+            "name": "limit",
+            "in": "query",
+            "schema": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 50
+            }
+          }
+        ]
+      }
+    },
+    "/v1/clips/{id}": {
+      "get": {
+        "operationId": "fetchClip",
+        "responses": {
+          "200": {
+            "description": "Success from an implemented operation only.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ClipReadResult"
+                }
+              }
+            }
+          },
+          "default": {
+            "$ref": "#/components/responses/Problem"
+          }
+        },
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "$ref": "#/components/schemas/OpaqueID"
+            }
+          },
+          {
+            "name": "project_id",
+            "in": "query",
+            "schema": {
+              "$ref": "#/components/schemas/OpaqueID"
+            }
+          },
+          {
+            "name": "metadata_only",
+            "in": "query",
+            "schema": {
+              "type": "boolean"
+            }
+          }
+        ]
+      }
+    },
+    "/v1/clips/{id}:complete": {
+      "post": {
+        "operationId": "completeClip",
+        "responses": {
+          "200": {
+            "description": "Success from an implemented operation only.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ClipCompleteResult"
+                }
+              }
+            }
+          },
+          "default": {
+            "$ref": "#/components/responses/Problem"
+          }
+        },
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ClipCompleteInput"
+              }
+            }
+          }
+        },
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "$ref": "#/components/schemas/OpaqueID"
+            }
+          }
+        ]
+      }
     }
   },
   "components": {
@@ -2339,6 +2504,294 @@
           "omitted",
           "completeness"
         ]
+      },
+      "ClipStatus": {
+        "type": "string",
+        "enum": [
+          "pending",
+          "ingested",
+          "failed"
+        ]
+      },
+      "ClipFailureCode": {
+        "type": "string",
+        "enum": [
+          "content_limit",
+          "invalid_output",
+          "source_unavailable",
+          "timeout"
+        ]
+      },
+      "ClipStageInput": {
+        "type": "object",
+        "required": [
+          "source_url",
+          "title",
+          "markdown_b64",
+          "digest",
+          "policy_revision"
+        ],
+        "properties": {
+          "project_id": {
+            "$ref": "#/components/schemas/OpaqueID"
+          },
+          "source_url": {
+            "type": "string",
+            "maxLength": 8192
+          },
+          "title": {
+            "type": "string",
+            "maxLength": 1024
+          },
+          "ingestion_note": {
+            "type": "string",
+            "maxLength": 16384
+          },
+          "markdown_b64": {
+            "type": "string",
+            "format": "byte",
+            "maxLength": 11184812
+          },
+          "digest": {
+            "type": "string",
+            "pattern": "^[a-f0-9]{64}$"
+          },
+          "policy_revision": {
+            "$ref": "#/components/schemas/OpaqueID"
+          }
+        },
+        "additionalProperties": false
+      },
+      "ClipStageResult": {
+        "type": "object",
+        "required": [
+          "clip_id",
+          "task_id",
+          "artifact_id",
+          "status",
+          "duplicate"
+        ],
+        "properties": {
+          "clip_id": {
+            "$ref": "#/components/schemas/OpaqueID"
+          },
+          "task_id": {
+            "$ref": "#/components/schemas/OpaqueID"
+          },
+          "artifact_id": {
+            "$ref": "#/components/schemas/OpaqueID"
+          },
+          "status": {
+            "$ref": "#/components/schemas/ClipStatus"
+          },
+          "duplicate": {
+            "type": "boolean"
+          }
+        },
+        "additionalProperties": false
+      },
+      "ClipMetadata": {
+        "type": "object",
+        "required": [
+          "clip_id",
+          "project_id",
+          "task_id",
+          "artifact_id",
+          "status",
+          "revision",
+          "attempts",
+          "title",
+          "source_url",
+          "digest",
+          "bytes",
+          "created_at"
+        ],
+        "properties": {
+          "clip_id": {
+            "$ref": "#/components/schemas/OpaqueID"
+          },
+          "project_id": {
+            "$ref": "#/components/schemas/OpaqueID"
+          },
+          "task_id": {
+            "$ref": "#/components/schemas/OpaqueID"
+          },
+          "artifact_id": {
+            "$ref": "#/components/schemas/OpaqueID"
+          },
+          "status": {
+            "$ref": "#/components/schemas/ClipStatus"
+          },
+          "revision": {
+            "$ref": "#/components/schemas/OpaqueID"
+          },
+          "attempts": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 3
+          },
+          "title": {
+            "type": "string",
+            "maxLength": 1024
+          },
+          "source_url": {
+            "type": "string",
+            "maxLength": 8192
+          },
+          "ingestion_note": {
+            "type": "string",
+            "maxLength": 16384
+          },
+          "digest": {
+            "type": "string",
+            "pattern": "^[a-f0-9]{64}$"
+          },
+          "bytes": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 8388608
+          },
+          "created_at": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "last_error_code": {
+            "$ref": "#/components/schemas/ClipFailureCode"
+          }
+        },
+        "additionalProperties": false
+      },
+      "ClipListResult": {
+        "type": "object",
+        "required": [
+          "clips"
+        ],
+        "properties": {
+          "clips": {
+            "type": "array",
+            "maxItems": 50,
+            "items": {
+              "$ref": "#/components/schemas/ClipMetadata"
+            }
+          },
+          "after": {
+            "type": "string",
+            "maxLength": 512
+          }
+        },
+        "additionalProperties": false
+      },
+      "ClipReadResult": {
+        "type": "object",
+        "required": [
+          "clip"
+        ],
+        "properties": {
+          "clip": {
+            "$ref": "#/components/schemas/ClipMetadata"
+          },
+          "markdown_b64": {
+            "type": "string",
+            "format": "byte",
+            "maxLength": 11184812
+          }
+        },
+        "additionalProperties": false
+      },
+      "ClipDraft": {
+        "type": "object",
+        "required": [
+          "text",
+          "kind"
+        ],
+        "properties": {
+          "text": {
+            "type": "string",
+            "maxLength": 65536
+          },
+          "kind": {
+            "type": "string",
+            "maxLength": 256
+          },
+          "entity_ids": {
+            "type": "array",
+            "maxItems": 50,
+            "items": {
+              "$ref": "#/components/schemas/OpaqueID"
+            }
+          }
+        },
+        "additionalProperties": false
+      },
+      "ClipCompleteInput": {
+        "type": "object",
+        "required": [
+          "expected_revision",
+          "outcome"
+        ],
+        "properties": {
+          "project_id": {
+            "$ref": "#/components/schemas/OpaqueID"
+          },
+          "expected_revision": {
+            "$ref": "#/components/schemas/OpaqueID"
+          },
+          "outcome": {
+            "type": "string",
+            "enum": [
+              "ingested",
+              "failed",
+              "retry"
+            ]
+          },
+          "drafts": {
+            "type": "array",
+            "maxItems": 16,
+            "items": {
+              "$ref": "#/components/schemas/ClipDraft"
+            }
+          },
+          "failure_code": {
+            "$ref": "#/components/schemas/ClipFailureCode"
+          }
+        },
+        "additionalProperties": false
+      },
+      "ClipCandidateReceipt": {
+        "type": "object",
+        "required": [
+          "claim_id",
+          "revision"
+        ],
+        "properties": {
+          "claim_id": {
+            "$ref": "#/components/schemas/OpaqueID"
+          },
+          "revision": {
+            "$ref": "#/components/schemas/OpaqueID"
+          }
+        },
+        "additionalProperties": false
+      },
+      "ClipCompleteResult": {
+        "type": "object",
+        "required": [
+          "clip",
+          "candidates"
+        ],
+        "properties": {
+          "clip": {
+            "$ref": "#/components/schemas/ClipMetadata"
+          },
+          "candidates": {
+            "type": "array",
+            "maxItems": 16,
+            "items": {
+              "$ref": "#/components/schemas/ClipCandidateReceipt"
+            }
+          }
+        },
+        "additionalProperties": false
       }
     },
     "responses": {

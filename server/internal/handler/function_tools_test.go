@@ -30,7 +30,7 @@ func TestPublishedFunctionToolsAreCurrent(t *testing.T) {
 
 func TestFunctionToolsKeepEveryMCPTool(t *testing.T) {
 	names := []string{}
-	for _, tool := range mcpTools() {
+	for _, tool := range append(mcpTools(), clipMCPTools()...) {
 		names = append(names, tool["name"].(string))
 	}
 

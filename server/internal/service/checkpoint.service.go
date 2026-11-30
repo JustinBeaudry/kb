@@ -26,6 +26,9 @@ func NewCheckpointService(tx Transactor, r CheckpointRepository, auth Checkpoint
 	return &CheckpointService{tx: tx, repo: r, auth: auth}
 }
 func (s *CheckpointService) Put(ctx context.Context, p domain.Principal, expected string, c domain.Checkpoint) (domain.Checkpoint, error) {
+	if domain.IsClipTask(c.Scope.TaskID) {
+		return domain.Checkpoint{}, domain.ErrForbidden
+	}
 	if domain.ValidateIDs(c.ID, c.Scope.ProjectID, c.Scope.TaskID, c.Objective) != nil || len(c.EvidenceRevisionIDs) > 50 {
 		return domain.Checkpoint{}, domain.ErrInvalidInput
 	}

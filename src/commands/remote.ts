@@ -1,4 +1,5 @@
 import { defineCommand } from "citty";
+import { MAX_SYNC_INTERVAL_MINUTES, MIN_SYNC_INTERVAL_MINUTES } from "../services/vault-sync.service";
 import { RemoteCredentials } from "../gateways/remote-credentials";
 import { validBearer } from "../capture/credentials";
 import type { CredentialStore } from "../capture/types";
@@ -80,7 +81,7 @@ export function createRemoteCommand(dependencies: {
   return defineCommand({
   meta: { name: "remote", description: "Explicit authenticated remote memory; never falls back to the local vault. Success prints the JSON byte length on one line, then the JSON. Errors print one JSON line on stderr." },
   args: {
-    action: { type: "positional", required: false, description: "Required: login (OAuth, approved on the host), credential-set (64-hex bearer on stdin), orient, search, fetch, status, or mcp" },
+    action: { type: "positional", required: false, description: "Required: login (OAuth, approved on the host), credential-set (64-hex bearer on stdin), orient, search, fetch, status, mcp, or ingest-clips" },
     profile: { type: "string", required: false, description: "Required: explicit profile name" },
     endpoint: { type: "string", required: false, description: "Required: registered HTTPS origin; HTTP only on 127.0.0.1 or [::1]" },
     project: { type: "string", description: "Project ID for orient/search and working fetch; defaults to the credential's only authorized project" },
@@ -98,18 +99,33 @@ export function createRemoteCommand(dependencies: {
     start: { type: "string", description: "Fetch inclusive stored-artifact byte offset" },
     end: { type: "string", description: "Fetch exclusive stored-artifact byte offset" },
     continuation: { type: "string", description: "Opaque CLI continuation; repeat arguments and budget (fetch: omit --start)" },
+    limit: { type: "string", description: "ingest-clips: maximum clips per run, 1..50 (default 10)" },
+    every: { type: "string", description: "ingest-clips: repeat every 5..1440 minutes" },
+    "retry-failed": { type: "boolean", description: "ingest-clips: reset failed clips to pending before processing" },
     scope: { type: "string", description: "login: requested grant, e.g. \"project:demo retrieval:read status:read\"; the owner may narrow it" },
   },
   async run({ args, rawArgs }) {
     try {
       const action = args.action;
-      const known = new Set(["_", "action", "profile", "endpoint", "project", "task", "session", "query", "entities", "applicability", "mode", "id", "locator", "budget", "depth", "visited", "start", "end", "continuation", "scope"]);
-      if (!action || !["login", "credential-set", "orient", "search", "fetch", "status", "mcp"].includes(action)) throw usage("Give one action: login, credential-set, orient, search, fetch, status, or mcp.");
+      const known = new Set(["_", "action", "profile", "endpoint", "project", "task", "session", "query", "entities", "applicability", "mode", "id", "locator", "budget", "depth", "visited", "start", "end", "continuation", "scope", "limit", "every", "retry-failed", "retryFailed"]);
+      if (!action || !["login", "credential-set", "orient", "search", "fetch", "status", "mcp", "ingest-clips"].includes(action)) throw usage("Give one action: login, credential-set, orient, search, fetch, status, mcp, or ingest-clips.");
       if (!args.profile) throw usage("--profile is required.");
       if (!args.endpoint) throw usage("--endpoint is required.");
       if (args._.length !== 1) throw usage("Only the action is positional; pass the query with --query.");
       if (Object.keys(args).some((key) => !known.has(key))) throw usage("Unknown option; run kb remote --help.");
       if (!canonicalOrigin(args.endpoint)) throw usage("--endpoint must be an HTTPS origin, or HTTP on 127.0.0.1 or [::1].");
+      if (action === "ingest-clips") {
+        if (Object.keys(args).some((key) => !["_", "action", "profile", "endpoint", "project", "limit", "every", "retry-failed", "retryFailed"].includes(key))) throw usage("ingest-clips takes --profile, --endpoint, --project, --limit, --every, and --retry-failed.");
+        const limit = integer(args.limit, 10)!;
+        const every = integer(args.every, undefined);
+        if (limit < 1 || limit > 50) throw usage("--limit must be 1..50.");
+        if (every !== undefined && (every < MIN_SYNC_INTERVAL_MINUTES || every > MAX_SYNC_INTERVAL_MINUTES)) throw usage("--every must be 5..1440 minutes.");
+        if (args.project !== undefined && (!args.project.trim() || !args.project.isWellFormed() || Buffer.byteLength(args.project) > 4096)) throw usage("--project must be a nonempty project ID.");
+        const { runClipIngest } = await import("./clip-ingest");
+        process.exitCode = await runClipIngest({ profile: args.profile, endpoint: args.endpoint, project: args.project, limit, every, retryFailed: args["retry-failed"] }, dependencies.credentials);
+        return;
+      }
+      if (args.limit !== undefined || args.every !== undefined || args["retry-failed"] !== undefined) throw usage("--limit, --every, and --retry-failed are only for ingest-clips.");
       if (action === "mcp") {
         // Citty normalizes aliases and accepts repeated or negated flags. Inspect
         // the original argv so no additional option can slip through unnoticed.

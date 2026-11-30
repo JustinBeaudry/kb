@@ -3,8 +3,9 @@ package service
 import (
 	"context"
 	"errors"
-	"github.com/JustinBeaudry/kb/server/internal/domain"
 	"time"
+
+	"github.com/JustinBeaudry/kb/server/internal/domain"
 )
 
 const (
@@ -34,6 +35,11 @@ func (s *CaptureService) verifyObject(ctx context.Context, a domain.Artifact) er
 	if err == nil || !errors.Is(err, domain.ErrIncomplete) {
 		return err
 	}
+	// A staged clip is already unavailable. Its upload may finish and publish
+	// while the observation is in flight.
+	if a.State == domain.ArtifactStaged && domain.IsClipTask(a.Scope.TaskID) {
+		return err
+	}
 	healthErr := s.tx.Within(ctx, func(ctx context.Context, tx Tx) error { return s.repo.Availability(ctx, tx, a.ID, a.ObjectKey, false) })
 	if healthErr != nil && !errors.Is(healthErr, domain.ErrStale) {
 		return errors.Join(err, healthErr)
@@ -44,8 +50,44 @@ func (s *CaptureService) verifyObject(ctx context.Context, a domain.Artifact) er
 // retire claims only expired unready generations. An abandoning generation is
 // durable deletion intent; retries cannot reuse its key until Delete settles.
 func (s *CaptureService) retire(ctx context.Context, snapshot domain.Artifact) error {
+	return s.retireGeneration(ctx, snapshot, nil)
+}
+
+func (s *CaptureService) retireMissingClip(ctx context.Context, snapshot domain.Artifact, check func(context.Context, Tx) error) error {
+	if !domain.IsClipTask(snapshot.Scope.TaskID) || (snapshot.State != domain.ArtifactStaged && snapshot.State != domain.ArtifactAbandoning) {
+		return domain.ErrIncomplete
+	}
+	if snapshot.UploadLeaseUntil.After(time.Now().UTC()) {
+		return domain.ErrConflict
+	}
+	if snapshot.State == domain.ArtifactStaged {
+		checkCtx, cancel := captureObjectContext(ctx)
+		r, err := s.objects.Open(checkCtx, snapshot.ObjectKey)
+		if err == nil {
+			err = r.Close()
+			cancel()
+			if err != nil {
+				return domain.ErrUnavailable
+			}
+			// For example, the object exists but has not verified its digest.
+			return domain.ErrIncomplete
+		}
+		cancel()
+		if !errors.Is(err, domain.ErrIncomplete) {
+			return err
+		}
+	}
+	return s.retireGeneration(ctx, snapshot, check)
+}
+
+func (s *CaptureService) retireGeneration(ctx context.Context, snapshot domain.Artifact, checkMissingClip func(context.Context, Tx) error) error {
 	var retiring domain.Artifact
 	err := s.tx.Within(ctx, func(ctx context.Context, tx Tx) error {
+		if checkMissingClip != nil {
+			if err := checkMissingClip(ctx, tx); err != nil {
+				return err
+			}
+		}
 		a, client, err := s.repo.Artifact(ctx, tx, snapshot.ID)
 		if err != nil {
 			return err
@@ -57,8 +99,14 @@ func (s *CaptureService) retire(ctx context.Context, snapshot domain.Artifact) e
 			return nil
 		}
 		if a.State != domain.ArtifactAbandoning {
-			if a.State != domain.ArtifactStaged || a.ExpiresAt == nil || a.ExpiresAt.After(time.Now().UTC()) || a.UploadLeaseUntil.After(time.Now().UTC()) {
+			now := time.Now().UTC()
+			if a.State != domain.ArtifactStaged || a.ExpiresAt == nil || a.UploadLeaseUntil.After(now) || (checkMissingClip == nil && a.ExpiresAt.After(now)) {
 				return domain.ErrIncomplete
+			}
+			// Stage refreshes both the expiry and lease. An upload can start
+			// and settle between the object observation and this transaction.
+			if checkMissingClip != nil && (snapshot.ExpiresAt == nil || !a.ExpiresAt.Equal(*snapshot.ExpiresAt) || a.UploadLeaseID != snapshot.UploadLeaseID || !a.UploadLeaseUntil.Equal(snapshot.UploadLeaseUntil) || a.ObjectAvailable) {
+				return domain.ErrConflict
 			}
 			a.State = domain.ArtifactAbandoning
 			a.ObjectAvailable = false
@@ -130,7 +178,9 @@ func (s *CaptureService) Reconcile(ctx context.Context, job domain.Job, lease do
 	if a.State == domain.ArtifactAbandoning || (a.State == domain.ArtifactStaged && a.ExpiresAt != nil && !a.ExpiresAt.After(time.Now().UTC())) {
 		return s.retire(ctx, a)
 	}
-	if a.State == domain.ArtifactStaged && a.UploadLeaseUntil.After(time.Now().UTC()) {
+	// A staged clip is published by the inbox transaction that also creates
+	// its visible receipt. Reconciliation still retires expired uploads.
+	if a.State == domain.ArtifactStaged && (domain.IsClipTask(a.Scope.TaskID) || a.UploadLeaseUntil.After(time.Now().UTC())) {
 		return domain.ErrIncomplete
 	}
 	if err = s.verifyObject(ctx, a); err != nil {
@@ -189,7 +239,7 @@ func (s *CaptureService) Sweep(ctx context.Context, limit int) error {
 			failures = errors.Join(failures, checkErr)
 			continue
 		}
-		if a.State == domain.ArtifactStaged {
+		if a.State == domain.ArtifactStaged && !domain.IsClipTask(a.Scope.TaskID) {
 			err = s.tx.Within(ctx, func(ctx context.Context, tx Tx) error { _, err := s.publish(ctx, tx, a); return err })
 			failures = errors.Join(failures, err)
 		}

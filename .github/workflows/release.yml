@@ -34,6 +34,9 @@ jobs:
         with:
           bun-version: '1.4.3'
       - run: bun install --frozen-lockfile
+      - name: Install Chrome clipper dependencies
+        working-directory: integrations/chrome-clipper
+        run: bun install --frozen-lockfile
       - name: Gate (typecheck + tests)
         run: bun run lint && bunx tsc --project deploy/tsconfig.json --noEmit && bun run test
 

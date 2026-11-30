@@ -116,8 +116,12 @@ func validateEvidenceSource(p domain.Policy, a domain.Artifact) error {
 	}
 	return nil
 }
+func artifactIdentity(actor string, m ArtifactInput) string {
+	return captureID(actor, m.Scope, m.Digest, m.Bytes, m.PolicyRevision, m.SourceLocator, m.SourcePath)
+}
+
 func (s *CaptureService) Stage(ctx context.Context, p domain.Principal, m ArtifactInput, body io.Reader) (domain.Artifact, error) {
-	if m.DerivationID != "" {
+	if m.DerivationID != "" || domain.IsClipTask(m.Scope.TaskID) {
 		return domain.Artifact{}, domain.ErrForbidden
 	}
 	if err := authorize(ctx, p, "artifacts:write", []string{m.Scope.ProjectID}); err != nil {
@@ -141,7 +145,7 @@ func (s *CaptureService) stage(ctx context.Context, actor string, m ArtifactInpu
 	if int64(len(data)) != m.Bytes || TokenDigest(string(data)) != m.Digest {
 		return domain.Artifact{}, domain.ErrInvalidInput
 	}
-	id := captureID(actor, m.Scope, m.Digest, m.Bytes, m.PolicyRevision, m.SourceLocator, m.SourcePath)
+	id := artifactIdentity(actor, m)
 	a := domain.Artifact{ID: id, Digest: m.Digest, PolicyRevision: m.PolicyRevision, Scope: m.Scope, Bytes: m.Bytes, State: domain.ArtifactStaged, SourceLocator: m.SourceLocator, SourcePath: m.SourcePath}
 	leaseID := rand.Text()
 	err = s.tx.Within(ctx, func(ctx context.Context, tx Tx) error {
@@ -371,6 +375,9 @@ func (s *CaptureService) Complete(ctx context.Context, p domain.Principal, id, d
 	a, err := s.load(ctx, p, id, "artifacts:write")
 	if err != nil {
 		return domain.Receipt{}, err
+	}
+	if domain.IsClipTask(a.Scope.TaskID) {
+		return domain.Receipt{}, domain.ErrForbidden
 	}
 	if a.Digest != digest {
 		return domain.Receipt{}, domain.ErrConflict

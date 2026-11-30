@@ -226,6 +226,20 @@ oauth-requests` shows whether its request reached kb, and `kb-admin access
 --client-id oauth-<grant id>` shows what an approved app has done. Cursor,
 Codex and Gemini CLI can also use this flow instead of a bearer.
 
+## Ingest clips with an MCP client
+
+Connect an agent client to `/mcp` with the project and the `evidence:read`,
+`candidate:write` and `retrieval:read` capabilities. Use
+`memory_list_clips` for the pending queue and `memory_read_clip` for bounded
+passages of the original Markdown. Follow the returned byte offset until
+the full clip has been read. Search the project for existing claims before
+drafting new ones, and use any collector note as extraction guidance.
+
+Send the draft text and kinds in a single `memory_complete_clip` call with the
+clip's current revision. KB derives each claim's project, task, source
+evidence and candidate status. An empty batch can close an already-covered
+clip. If the reply is lost, check the clip's current state before resubmitting.
+
 ## Sharing memories across apps right away
 
 A memory an app saves is a candidate. By default only that app's own task

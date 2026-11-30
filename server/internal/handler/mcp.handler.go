@@ -46,6 +46,7 @@ type MCPServer struct {
 	memory      CandidateWriter
 	checkpoints CheckpointWriter
 	status      StatusReader
+	clips       ClipService
 	cursorKey   [32]byte
 	// transportGaps are appended to memory_status capability gaps. The stdio
 	// bridge cannot tell whether the server it talks to offers remote MCP.
@@ -288,6 +289,9 @@ func (s *MCPServer) handleOne(ctx context.Context, trimmed []byte) ([]byte, bool
 		if err := json.Unmarshal(request.Params, &params); err != nil {
 			return failure(request.ID, mcpInvalidParams, "Invalid tool call."), true
 		}
+		if params.Name == "memory_complete_clip" && len(trimmed) > domain.MaxClipCompleteWireBytes {
+			return failure(request.ID, mcpInvalidParams, "Clip completion frame too large."), true
+		}
 		frame, err := s.countedCall(ctx, request.ID, params.Name, params.Arguments)
 		if errors.Is(err, errProjectRequired) {
 			return failure(request.ID, mcpInvalidParams, mcpProjectRequired), true
@@ -305,7 +309,7 @@ func (s *MCPServer) handleOne(ctx context.Context, trimmed []byte) ([]byte, bool
 // mcpToolNames is the closed set of tools whose calls are counted. A name
 // outside it is never recorded, so a client cannot write arbitrary
 // capability strings into the audit trail.
-var mcpToolNames = []string{"memory_orient", "memory_search", "memory_fetch", "memory_submit_candidate", "memory_checkpoint", "memory_status"}
+var mcpToolNames = []string{"memory_orient", "memory_search", "memory_fetch", "memory_submit_candidate", "memory_checkpoint", "memory_status", "memory_list_clips", "memory_read_clip", "memory_complete_clip"}
 
 // countedCall runs one tool call and, for a known tool, reports it with the
 // project its arguments name, or the one inferred for it, if any. A call
@@ -497,6 +501,8 @@ type statusArgs struct {
 // is fetched and authorized independently; future pages are not prevalidated.
 func (s *MCPServer) call(ctx context.Context, id json.RawMessage, name string, raw json.RawMessage) ([]byte, error) {
 	switch name {
+	case "memory_list_clips", "memory_read_clip", "memory_complete_clip":
+		return s.callClip(ctx, id, name, raw)
 	case "memory_orient", "memory_search":
 		var a retrievalArgs
 		if strict(raw, &a) != nil {
@@ -900,6 +906,9 @@ func (s *MCPServer) bounded(ctx context.Context, id json.RawMessage, budget int,
 // toolDescriptions is static: whether writes are possible is decided per call
 // from the server-advertised bound, never by a network call during discovery.
 func (s *MCPServer) toolDescriptions() []map[string]any {
+	if s.clips != nil {
+		return append(mcpTools(), clipMCPTools()...)
+	}
 	return mcpTools()
 }
 

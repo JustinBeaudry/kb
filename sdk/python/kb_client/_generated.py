@@ -2,7 +2,7 @@
 # Private Memory API 0.1.0.
 from __future__ import annotations
 
-from typing import Any, Literal, Required, TypedDict
+from typing import Literal, Required, TypedDict, cast
 
 from ._transport import KBClientOptions, Transport, _segment
 
@@ -405,6 +405,79 @@ ExportResult = TypedDict("ExportResult", {
     "continuation": str,
 }, total=False)
 
+ClipStatus = Literal["pending", "ingested", "failed"]
+
+ClipFailureCode = Literal["content_limit", "invalid_output", "source_unavailable", "timeout"]
+
+ClipStageInput = TypedDict("ClipStageInput", {
+    "project_id": "OpaqueID",
+    "source_url": Required[str],
+    "title": Required[str],
+    "ingestion_note": str,
+    "markdown_b64": Required[str],
+    "digest": Required[str],
+    "policy_revision": Required["OpaqueID"],
+}, total=False)
+
+ClipStageResult = TypedDict("ClipStageResult", {
+    "clip_id": Required["OpaqueID"],
+    "task_id": Required["OpaqueID"],
+    "artifact_id": Required["OpaqueID"],
+    "status": Required["ClipStatus"],
+    "duplicate": Required[bool],
+}, total=False)
+
+ClipMetadata = TypedDict("ClipMetadata", {
+    "clip_id": Required["OpaqueID"],
+    "project_id": Required["OpaqueID"],
+    "task_id": Required["OpaqueID"],
+    "artifact_id": Required["OpaqueID"],
+    "status": Required["ClipStatus"],
+    "revision": Required["OpaqueID"],
+    "attempts": Required[int],
+    "title": Required[str],
+    "source_url": Required[str],
+    "ingestion_note": str,
+    "digest": Required[str],
+    "bytes": Required[int],
+    "created_at": Required[str],
+    "last_error_code": "ClipFailureCode",
+}, total=False)
+
+ClipListResult = TypedDict("ClipListResult", {
+    "clips": Required[list["ClipMetadata"]],
+    "after": str,
+}, total=False)
+
+ClipReadResult = TypedDict("ClipReadResult", {
+    "clip": Required["ClipMetadata"],
+    "markdown_b64": str,
+}, total=False)
+
+ClipDraft = TypedDict("ClipDraft", {
+    "text": Required[str],
+    "kind": Required[str],
+    "entity_ids": list["OpaqueID"],
+}, total=False)
+
+ClipCompleteInput = TypedDict("ClipCompleteInput", {
+    "project_id": "OpaqueID",
+    "expected_revision": Required["OpaqueID"],
+    "outcome": Required[Literal["ingested", "failed", "retry"]],
+    "drafts": list["ClipDraft"],
+    "failure_code": "ClipFailureCode",
+}, total=False)
+
+ClipCandidateReceipt = TypedDict("ClipCandidateReceipt", {
+    "claim_id": Required["OpaqueID"],
+    "revision": Required["OpaqueID"],
+}, total=False)
+
+ClipCompleteResult = TypedDict("ClipCompleteResult", {
+    "clip": Required["ClipMetadata"],
+    "candidates": Required[list["ClipCandidateReceipt"]],
+}, total=False)
+
 FetchEvidenceQuery = TypedDict("FetchEvidenceQuery", {
     "locator": str,
     "budget_bytes": int,
@@ -417,6 +490,18 @@ FetchEvidenceQuery = TypedDict("FetchEvidenceQuery", {
     "continuation": str,
 }, total=False)
 
+ListClipsQuery = TypedDict("ListClipsQuery", {
+    "project_id": "OpaqueID",
+    "status": "ClipStatus",
+    "after": str,
+    "limit": int,
+}, total=False)
+
+FetchClipQuery = TypedDict("FetchClipQuery", {
+    "project_id": "OpaqueID",
+    "metadata_only": bool,
+}, total=False)
+
 
 class KBClient:
     """A typed client for kb's REST API. Each method is one operation in server/api/openapi.yaml."""
@@ -426,72 +511,88 @@ class KBClient:
 
     def append_events(self, body: AppendEventsInput) -> ReceiptsResult:
         """POST /v1/events:append"""
-        return self._transport.request("POST", "/v1/events:append", body, None)
+        return cast(ReceiptsResult, self._transport.request("POST", "/v1/events:append", body, None))
 
     def stage_artifact(self, body: ArtifactInput) -> ArtifactResult:
         """POST /v1/artifacts"""
-        return self._transport.request("POST", "/v1/artifacts", body, None)
+        return cast(ArtifactResult, self._transport.request("POST", "/v1/artifacts", body, None))
 
     def complete_artifact(self, id: str, body: CompleteArtifactInput) -> ReceiptResult:
         """POST /v1/artifacts/{id}:complete"""
-        return self._transport.request("POST", "/v1/artifacts/" + _segment(id) + ":complete", body, None)
+        return cast(ReceiptResult, self._transport.request("POST", "/v1/artifacts/" + _segment(id) + ":complete", body, None))
 
     def submit_candidate(self, body: CandidateInput) -> CandidateResult:
         """POST /v1/candidates"""
-        return self._transport.request("POST", "/v1/candidates", body, None)
+        return cast(CandidateResult, self._transport.request("POST", "/v1/candidates", body, None))
 
     def put_checkpoint(self, id: str, body: CheckpointInput) -> CheckpointResult:
         """PUT /v1/checkpoints/{id}"""
-        return self._transport.request("PUT", "/v1/checkpoints/" + _segment(id), body, None)
+        return cast(CheckpointResult, self._transport.request("PUT", "/v1/checkpoints/" + _segment(id), body, None))
 
     def get_checkpoint(self, id: str) -> CheckpointResult:
         """GET /v1/checkpoints/{id}"""
-        return self._transport.request("GET", "/v1/checkpoints/" + _segment(id), None, None)
+        return cast(CheckpointResult, self._transport.request("GET", "/v1/checkpoints/" + _segment(id), None, None))
 
     def orient_memory(self, body: OrientInput) -> RetrievalResult:
         """POST /v1/retrieval:orient"""
-        return self._transport.request("POST", "/v1/retrieval:orient", body, None)
+        return cast(RetrievalResult, self._transport.request("POST", "/v1/retrieval:orient", body, None))
 
     def search_memory(self, body: SearchInput) -> RetrievalResult:
         """POST /v1/retrieval:search"""
-        return self._transport.request("POST", "/v1/retrieval:search", body, None)
+        return cast(RetrievalResult, self._transport.request("POST", "/v1/retrieval:search", body, None))
 
     def fetch_evidence(self, id: str, query: FetchEvidenceQuery | None = None) -> RetrievalResult:
         """GET /v1/evidence/{id}"""
-        return self._transport.request("GET", "/v1/evidence/" + _segment(id), None, query)
+        return cast(RetrievalResult, self._transport.request("GET", "/v1/evidence/" + _segment(id), None, query))
 
     def respond_decision(self, id: str, body: DecisionReply) -> ReceiptResult:
         """POST /v1/decisions/{id}:respond"""
-        return self._transport.request("POST", "/v1/decisions/" + _segment(id) + ":respond", body, None)
+        return cast(ReceiptResult, self._transport.request("POST", "/v1/decisions/" + _segment(id) + ":respond", body, None))
 
     def get_policy(self, project: str) -> PolicyResult:
         """GET /v1/policies/{project}"""
-        return self._transport.request("GET", "/v1/policies/" + _segment(project), None, None)
+        return cast(PolicyResult, self._transport.request("GET", "/v1/policies/" + _segment(project), None, None))
 
     def put_policy(self, project: str, body: PolicyInput) -> PolicyResult:
         """PUT /v1/policies/{project}"""
-        return self._transport.request("PUT", "/v1/policies/" + _segment(project), body, None)
+        return cast(PolicyResult, self._transport.request("PUT", "/v1/policies/" + _segment(project), body, None))
 
     def list_clients(self) -> ClientsResult:
         """GET /v1/clients"""
-        return self._transport.request("GET", "/v1/clients", None, None)
+        return cast(ClientsResult, self._transport.request("GET", "/v1/clients", None, None))
 
     def enroll_client(self, body: ClientInput) -> ClientCredentialResult:
         """POST /v1/clients"""
-        return self._transport.request("POST", "/v1/clients", body, None)
+        return cast(ClientCredentialResult, self._transport.request("POST", "/v1/clients", body, None))
 
     def revoke_client(self, id: str) -> ReceiptResult:
         """POST /v1/clients/{id}:revoke"""
-        return self._transport.request("POST", "/v1/clients/" + _segment(id) + ":revoke", None, None)
+        return cast(ReceiptResult, self._transport.request("POST", "/v1/clients/" + _segment(id) + ":revoke", None, None))
 
     def delete_memory(self, body: DeletionInput) -> JobResult:
         """POST /v1/deletions"""
-        return self._transport.request("POST", "/v1/deletions", body, None)
+        return cast(JobResult, self._transport.request("POST", "/v1/deletions", body, None))
 
     def export_memory(self, body: ExportInput) -> ExportResult:
         """POST /v1/exports"""
-        return self._transport.request("POST", "/v1/exports", body, None)
+        return cast(ExportResult, self._transport.request("POST", "/v1/exports", body, None))
 
     def get_status(self) -> StatusResult:
         """GET /v1/status"""
-        return self._transport.request("GET", "/v1/status", None, None)
+        return cast(StatusResult, self._transport.request("GET", "/v1/status", None, None))
+
+    def stage_clip(self, body: ClipStageInput) -> ClipStageResult:
+        """POST /v1/clips"""
+        return cast(ClipStageResult, self._transport.request("POST", "/v1/clips", body, None))
+
+    def list_clips(self, query: ListClipsQuery | None = None) -> ClipListResult:
+        """GET /v1/clips"""
+        return cast(ClipListResult, self._transport.request("GET", "/v1/clips", None, query))
+
+    def fetch_clip(self, id: str, query: FetchClipQuery | None = None) -> ClipReadResult:
+        """GET /v1/clips/{id}"""
+        return cast(ClipReadResult, self._transport.request("GET", "/v1/clips/" + _segment(id), None, query))
+
+    def complete_clip(self, id: str, body: ClipCompleteInput) -> ClipCompleteResult:
+        """POST /v1/clips/{id}:complete"""
+        return cast(ClipCompleteResult, self._transport.request("POST", "/v1/clips/" + _segment(id) + ":complete", body, None))

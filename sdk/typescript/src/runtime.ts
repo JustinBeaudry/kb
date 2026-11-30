@@ -24,7 +24,7 @@ export class KBError extends Error {
   constructor(
     readonly status: number,
     readonly code: string,
-    readonly detail: { action?: string; field?: string; requestId?: string; retryAfterSeconds?: number } = {},
+    readonly detail: { action?: string; field?: string; requestId?: string; retryAfterSeconds?: number; retryAfterUnrecognized?: true } = {},
   ) {
     super(status === 0 ? `kb request failed: ${code}` : `kb answered ${status} ${code}`);
     this.name = "KBError";
@@ -89,7 +89,7 @@ export class Transport {
     }
     const value = await this.read(response);
     if (response.ok) return value as T;
-    throw problem(response.status, value);
+    throw problem(response.status, value, response.headers.get("Retry-After"));
   }
 
   private async read(response: Response): Promise<unknown> {
@@ -124,10 +124,17 @@ export class Transport {
   }
 }
 
-function problem(status: number, value: unknown): KBError {
+function problem(status: number, value: unknown, retryAfter: string | null): KBError {
   const p = value !== null && typeof value === "object" ? (value as Record<string, unknown>) : {};
   const text = (k: string) => (typeof p[k] === "string" ? (p[k] as string) : undefined);
   const code = text("code") ?? `http_${status}`;
-  const retry = typeof p.retry_after_seconds === "number" ? p.retry_after_seconds : undefined;
-  return new KBError(status, code, { action: text("action"), field: text("field"), requestId: text("request_id"), retryAfterSeconds: retry });
+  const retry = retryAfter !== null && /^\d{1,6}$/.test(retryAfter.trim())
+    ? Number(retryAfter.trim())
+    : typeof p.retry_after_seconds === "number" && Number.isSafeInteger(p.retry_after_seconds) && p.retry_after_seconds >= 0
+      ? p.retry_after_seconds : undefined;
+  const retryAfterUnrecognized = retryAfter !== null && !/^\d{1,6}$/.test(retryAfter.trim());
+  return new KBError(status, code, {
+    action: text("action"), field: text("field"), requestId: text("request_id"), retryAfterSeconds: retry,
+    ...(retryAfterUnrecognized ? { retryAfterUnrecognized: true } : {}),
+  });
 }
