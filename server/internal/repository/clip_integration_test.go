@@ -72,7 +72,8 @@ func TestClipInboxRealGraphAndS3(t *testing.T) {
 	in := domain.CompleteClip{ID: staged.ID, ExpectedRevision: staged.Revision, Outcome: "ingested", Drafts: []domain.ClipDraft{{Text: "First fact", Kind: "finding"}, {Text: "Second fact", Kind: "finding"}}}
 	_, err = memory.Submit(ctx, agent.Principal, domain.CandidateInput{ClaimID: "foreign", Scope: domain.Scope{ProjectID: "demo", TaskID: staged.TaskID}, Text: "Should be refused", Kind: "finding"})
 	assert.ErrorIs(t, err, domain.ErrForbidden)
-	rollback := service.NewClipService(&interruptTx{Transactor: store, failIn: 3}, clipsRepo, evidence, auth, capture, objects, memory)
+	// Interrupt the final transaction after candidate and receipt writes.
+	rollback := service.NewClipService(&interruptTx{Transactor: store, failIn: 2}, clipsRepo, evidence, auth, capture, objects, memory)
 	_, err = rollback.Complete(ctx, agent.Principal, in)
 	assert.ErrorIs(t, err, domain.ErrUnavailable)
 	postRollback, _, err := inbox.Read(ctx, agent.Principal, "", staged.ID, true)

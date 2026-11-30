@@ -68,10 +68,13 @@ export async function runClipIngest(options: Options, credentials: CredentialSto
     const lockId = createHash("sha256").update(JSON.stringify([account, project])).digest("hex");
     const lock = new FileSyncFolder(join(homedir(), ".kb", "clip-ingest", lockId));
     const service = new ClipIngestService(new HTTPClipGateway(origin, token), distiller.value);
-    const outcome = await lock.exclusive(() => {
-      const reset = retryFailed;
-      retryFailed = false;
-      return service.run({ project, limit, retryFailed: reset }, signal);
+    const outcome = await lock.exclusive(async () => {
+      if (retryFailed) {
+        const reset = await service.resetFailed(project, limit, signal);
+        if (!reset.ok) return reset;
+        retryFailed = false;
+      }
+      return service.run({ project, limit }, signal);
     });
     return outcome.ok ? outcome.value : { ok: false as const, error: { code: outcome.error.code === "busy" ? "sync_running" : "unavailable" } };
   };

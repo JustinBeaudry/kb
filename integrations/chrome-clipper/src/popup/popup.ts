@@ -18,6 +18,7 @@ const ui = {
   status: element("status"),
   connection: element("connection"),
   connect: element<HTMLFormElement>("connect"),
+  bearerForm: element<HTMLFormElement>("connect-with-bearer"),
   origin: element<HTMLInputElement>("origin"),
   bearer: element<HTMLInputElement>("bearer"),
   signIn: element<HTMLButtonElement>("sign-in"),
@@ -164,7 +165,9 @@ async function initializeClip(origin: string, projects: string[]): Promise<void>
   ui.project.replaceChildren(...projects.map((project) => new Option(project, project)));
   ui.title.textContent = draft.title;
   refreshForm();
+  ui.draftStatus.hidden = true;
   ui.form.hidden = false;
+  if (!stored.draft) void persist(draft);
   if (stored.receipt && !stored.draft) showReceipt(stored.receipt);
   else showStatus("");
 }
@@ -177,14 +180,14 @@ async function refreshConnection(): Promise<void> {
     ui.disconnect.hidden = state.phase === "disconnected";
     ui.connection.hidden = !!connected;
     ui.form.hidden = true;
+    const waiting = state.phase === "connecting";
+    ui.signIn.disabled = waiting;
+    ui.connectBearer.disabled = waiting;
     if (connected && state.origin && state.projects) {
       await initializeClip(state.origin, state.projects);
       return;
     }
     if (state.origin) ui.origin.value = state.origin;
-    const waiting = state.phase === "connecting";
-    ui.signIn.disabled = waiting;
-    ui.connectBearer.disabled = waiting;
     if (waiting) {
       showStatus("Approve the collector grant in the sign-in window.");
       connectionPoll = window.setTimeout(() => void refreshConnection(), 1_000);
@@ -208,9 +211,9 @@ async function connect(useBearer: boolean): Promise<void> {
   connectionAttempt = true;
   try {
     if (!await chrome.permissions.request({ origins: [hostPermission(origin)] })) throw new ClipperError("permission_required");
-    ui.bearer.value = "";
     showStatus(useBearer ? "Checking the collector grant…" : "Approve the collector grant in the sign-in window.");
     await send<ConnectionView>({ type: "connect", origin, bearer });
+    if (useBearer) ui.bearer.value = "";
     await refreshConnection();
   } catch (error) {
     showError(errorCode(error));
@@ -219,18 +222,23 @@ async function connect(useBearer: boolean): Promise<void> {
   }
 }
 
-function save(changes: Partial<Pick<ClipDraft, "note" | "projectId" | "markdown" | "mode">>): void {
-  if (!draft) return;
-  const snapshot = draft = { ...draft, ...changes, revision: Math.max(Date.now(), draft.revision + 1) };
-  void send<boolean>({ type: "save_draft", draft: snapshot }).then((saved) => {
+async function persist(snapshot: ClipDraft): Promise<void> {
+  try {
+    const saved = await send<boolean>({ type: "save_draft", draft: snapshot });
     if (!saved) throw new ClipperError("draft_storage");
-    if (draft?.revision === snapshot.revision) ui.draftStatus.hidden = true;
-  }).catch(() => {
-    if (draft?.revision !== snapshot.revision) return;
+    if (draft === snapshot) ui.draftStatus.hidden = true;
+  } catch {
+    if (draft !== snapshot) return;
     ui.draftStatus.textContent = instructions.draft_storage ?? "";
     ui.draftStatus.dataset.error = "true";
     ui.draftStatus.hidden = false;
-  });
+  }
+}
+
+function save(changes: Partial<Pick<ClipDraft, "note" | "projectId" | "markdown" | "mode">>): void {
+  if (!draft) return;
+  draft = { ...draft, ...changes, revision: Math.max(Date.now(), draft.revision + 1) };
+  void persist(draft);
   refreshLimits();
 }
 
@@ -264,7 +272,7 @@ async function submit(): Promise<void> {
 }
 
 ui.connect.addEventListener("submit", (event) => { event.preventDefault(); void connect(false); });
-ui.connectBearer.addEventListener("click", () => { void connect(true); });
+ui.bearerForm.addEventListener("submit", (event) => { event.preventDefault(); void connect(true); });
 ui.disconnect.addEventListener("click", async () => {
   try {
     await send({ type: "disconnect" });

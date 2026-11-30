@@ -2,7 +2,7 @@ import { setTimeout as delay } from "node:timers/promises";
 import { KBClient, KBError } from "../../sdk/typescript/src/kb";
 import type { ClipCompletion, ClipGateway, ClipMetadata, ClipStatus } from "../services/clip-ingest.service";
 import type { RemoteError, RemoteResult } from "../services/remote.service";
-import { HTTPMemoryGateway, TRANSFER_ATTEMPTS } from "./memory.gateway";
+import { admissionRetryWaitMs, HTTPMemoryGateway, TRANSFER_ATTEMPTS } from "./memory.gateway";
 
 const ok = <T>(value: T): RemoteResult<T> => ({ ok: true, value });
 const fail = (code: RemoteError["code"]): RemoteResult<never> => ({ ok: false, error: { code } });
@@ -48,20 +48,19 @@ export class HTTPClipGateway implements ClipGateway {
     this.sdk = new KBClient({ origin, bearer: token, fetch: send });
   }
 
-  private async retry<T>(signal: AbortSignal, call: () => Promise<T>): Promise<RemoteResult<T>> {
+  private async retry<T>(signal: AbortSignal, call: () => Promise<T>, couldCommit = false): Promise<RemoteResult<T>> {
     for (let attempt = 0; attempt < TRANSFER_ATTEMPTS; attempt++) {
       if (signal.aborted) break;
       try {
         return ok(await call());
       } catch (error) {
         if (!(error instanceof KBError)) return fail("unavailable");
-        // Only admission refusal is safe to resend automatically. The service
-        // reconciles an ambiguous network failure using a metadata-only read.
-        const seconds = error.detail.retryAfterSeconds;
-        if (attempt + 1 === TRANSFER_ATTEMPTS || (error.status !== 429 && !(error.status === 503 && seconds !== undefined))) {
-          return fail(remoteError(error));
+        // A transport failure during completion may have lost the receipt.
+        if (couldCommit && error.status === 0 && (error.code === "network" || error.code === "timeout")) {
+          return { ok: false, error: { code: "unavailable", unknownOutcome: true } };
         }
-        const ms = Math.min(30_000, Math.max(1000 * 2 ** attempt, (seconds ?? 0) * 1000));
+        const ms = error.detail.retryAfterUnrecognized ? undefined : admissionRetryWaitMs(error.status, error.detail.retryAfterSeconds, attempt);
+        if (ms === undefined || attempt + 1 === TRANSFER_ATTEMPTS) return fail(remoteError(error));
         try { await this.sleep(ms, signal); } catch { break; }
       }
     }
@@ -86,7 +85,7 @@ export class HTTPClipGateway implements ClipGateway {
   }
 
   async completeClip(id: string, input: ClipCompletion, signal: AbortSignal) {
-    const result = await this.retry(signal, () => this.sdk.completeClip(id, input, { signal }));
+    const result = await this.retry(signal, () => this.sdk.completeClip(id, input, { signal }), true);
     if (!result.ok) return result;
     const clip = result.value?.clip;
     return validClip(clip, input.project_id) && clip.clip_id === id ? ok({ clip }) : fail("unavailable");

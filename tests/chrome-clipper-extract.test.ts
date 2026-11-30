@@ -72,3 +72,11 @@ test("leaves Unicode noncharacters escaped for Chrome script injection", async (
   expect(runInNewContext(output, world)).toMatchObject({ ok: true, url, fullPageMarkdown: expect.stringContaining("Field guide") });
   expect(world).not.toHaveProperty("__kbClipperCapture");
 });
+
+test("uses the normalized fallback when a selected image offers a relative srcset", () => {
+  const selection = document.createElement("template");
+  selection.innerHTML = '<img src="/small.png" srcset="/large.png 1200w" alt="Diagram">';
+  const result = extractFromDocument(document, url, selection.content, time);
+  if (!result.ok) throw new Error(result.code);
+  expect(result.selectionMarkdown).toContain("![Diagram](https://example.com/small.png)");
+});

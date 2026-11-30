@@ -12,6 +12,10 @@ function sanitizeMarkup(doc: Document, input: string | DocumentFragment, base: s
   for (const element of template.content.querySelectorAll("script, style, iframe, object, embed, form, svg, video, audio")) {
     element.remove();
   }
+  // Markdown uses the validated fallback rather than browser-specific image candidates.
+  for (const element of template.content.querySelectorAll("[srcset]")) {
+    element.removeAttribute("srcset");
+  }
   for (const element of template.content.querySelectorAll("a[href], img[src]")) {
     const attribute = element.tagName === "A" ? "href" : "src";
     const destination = element.getAttribute(attribute);

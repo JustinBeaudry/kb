@@ -62,25 +62,31 @@ function matches(clip: ClipMetadata, other: ClipMetadata): boolean {
   return clip.clip_id === other.clip_id && clip.project_id === other.project_id && clip.artifact_id === other.artifact_id && clip.task_id === other.task_id && clip.digest === other.digest;
 }
 
+function validBatch(project: string, limit: number): boolean {
+  return !!project && Number.isInteger(limit) && limit >= 1 && limit <= 50;
+}
+
 export class ClipIngestService {
   constructor(private readonly gateway: ClipGateway, private readonly distiller: ClipDistiller) {}
 
-  async run(options: { project: string; limit: number; retryFailed?: boolean }, signal: AbortSignal): Promise<Result<ClipIngestSummary, IngestError>> {
-    const { project, limit, retryFailed } = options;
-    if (!project || !Number.isInteger(limit) || limit < 1 || limit > 50) return fail("invalid_input");
+  async resetFailed(project: string, limit: number, signal: AbortSignal): Promise<Result<void, IngestError>> {
+    if (!validBatch(project, limit)) return fail("invalid_input");
     if (signal.aborted) return fail("cancelled");
-
-    if (retryFailed) {
-      const failed = await this.gateway.listClips(project, "failed", limit, signal);
-      if (!failed.ok) return failed;
-      for (const clip of failed.value.clips) {
-        if (signal.aborted) return fail("cancelled");
-        if (clip.project_id !== project || clip.status !== "failed") return fail("unavailable");
-        const reset = await this.gateway.completeClip(clip.clip_id, { project_id: project, expected_revision: clip.revision, outcome: "retry" }, signal);
-        if (!reset.ok && reset.error.code !== "conflict" && reset.error.code !== "deleted") return reset;
-      }
+    const failed = await this.gateway.listClips(project, "failed", limit, signal);
+    if (!failed.ok) return failed;
+    for (const clip of failed.value.clips) {
+      if (signal.aborted) return fail("cancelled");
+      if (clip.project_id !== project || clip.status !== "failed") return fail("unavailable");
+      const reset = await this.gateway.completeClip(clip.clip_id, { project_id: project, expected_revision: clip.revision, outcome: "retry" }, signal);
+      if (!reset.ok && reset.error.code !== "conflict" && reset.error.code !== "deleted") return reset;
     }
+    return ok(undefined);
+  }
 
+  async run(options: { project: string; limit: number }, signal: AbortSignal): Promise<Result<ClipIngestSummary, IngestError>> {
+    const { project, limit } = options;
+    if (!validBatch(project, limit)) return fail("invalid_input");
+    if (signal.aborted) return fail("cancelled");
     const pending = await this.gateway.listClips(project, "pending", limit, signal);
     if (!pending.ok) return pending;
     const summary = { ingested: 0, failed: 0, skipped: 0 };
@@ -112,16 +118,14 @@ export class ClipIngestService {
     const drafts = await this.distiller.distill({ markdown, note: clip.ingestion_note, context: context.value }, signal);
     if (signal.aborted) return fail("cancelled");
     if (!drafts.ok) return isContentFailure(drafts.error.code) ? this.recordFailure(clip, drafts.error.code, signal) : drafts;
-    const input = { project_id: clip.project_id, expected_revision: clip.revision };
-    const done = await this.gateway.completeClip(clip.clip_id, { ...input, outcome: "ingested", drafts: [...drafts.value] }, signal);
-    if (done.ok) return matches(clip, done.value.clip) && done.value.clip.status === "ingested" ? ok("ingested") : fail("unavailable");
-    if (done.error.code === "deleted") return ok("skipped");
-    if (done.error.code !== "conflict" && done.error.code !== "unavailable") return done;
-    const snapshot = await this.gateway.fetchClip(clip.clip_id, clip.project_id, true, signal);
-    if (snapshot.ok && matches(clip, snapshot.value.clip) && snapshot.value.clip.status === "ingested") {
-      return ok(done.error.code === "conflict" ? "skipped" : "ingested");
+    const input: ClipCompletion = { project_id: clip.project_id, expected_revision: clip.revision, outcome: "ingested", drafts: [...drafts.value] };
+    let done = await this.gateway.completeClip(clip.clip_id, input, signal);
+    if (!done.ok && done.error.unknownOutcome && !signal.aborted) {
+      // Only an exact replay receipt establishes that this request committed.
+      done = await this.gateway.completeClip(clip.clip_id, input, signal);
     }
-    return done;
+    if (done.ok) return matches(clip, done.value.clip) && done.value.clip.status === "ingested" ? ok("ingested") : fail("unavailable");
+    return done.error.code === "deleted" || done.error.code === "conflict" ? ok("skipped") : done;
   }
 
   private async recordFailure(clip: ClipMetadata, code: ClipFailureCode, signal: AbortSignal): Promise<Result<ClipAction, IngestError>> {

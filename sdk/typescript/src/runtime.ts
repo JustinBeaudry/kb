@@ -24,7 +24,7 @@ export class KBError extends Error {
   constructor(
     readonly status: number,
     readonly code: string,
-    readonly detail: { action?: string; field?: string; requestId?: string; retryAfterSeconds?: number } = {},
+    readonly detail: { action?: string; field?: string; requestId?: string; retryAfterSeconds?: number; retryAfterUnrecognized?: true } = {},
   ) {
     super(status === 0 ? `kb request failed: ${code}` : `kb answered ${status} ${code}`);
     this.name = "KBError";
@@ -132,5 +132,9 @@ function problem(status: number, value: unknown, retryAfter: string | null): KBE
     ? Number(retryAfter.trim())
     : typeof p.retry_after_seconds === "number" && Number.isSafeInteger(p.retry_after_seconds) && p.retry_after_seconds >= 0
       ? p.retry_after_seconds : undefined;
-  return new KBError(status, code, { action: text("action"), field: text("field"), requestId: text("request_id"), retryAfterSeconds: retry });
+  const retryAfterUnrecognized = retryAfter !== null && !/^\d{1,6}$/.test(retryAfter.trim());
+  return new KBError(status, code, {
+    action: text("action"), field: text("field"), requestId: text("request_id"), retryAfterSeconds: retry,
+    ...(retryAfterUnrecognized ? { retryAfterUnrecognized: true } : {}),
+  });
 }

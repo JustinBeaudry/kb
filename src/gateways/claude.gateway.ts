@@ -29,6 +29,7 @@ const DEFAULT_TIMEOUT_MS = 180_000;
 const CLEANUP_TIMEOUT_MS = 1_000;
 const encoder = new TextEncoder();
 const decoder = new TextDecoder();
+const stdoutDecoder = new TextDecoder("utf-8", { fatal: true });
 
 // Seatbelt parameterizes exact paths. Only the chosen native provider can be
 // executed. No shell, fork, home/Keychain access, or inherited network proxies.
@@ -120,16 +121,18 @@ export function createClipDistiller(
   };
 }
 
-function markdownChunks(bytes: Uint8Array): string[] | undefined {
+function markdownChunks(bytes: Uint8Array, preferParagraphs = true): string[] | undefined {
+  if (bytes.length > MAX_CHUNK_BYTES * MAX_CHUNKS) return undefined;
   const chunks: string[] = [];
   let start = 0;
   while (start < bytes.length) {
-    if (chunks.length === MAX_CHUNKS) return undefined;
+    // Preferred breaks can use more chunks than the largest valid UTF-8 splits.
+    if (chunks.length === MAX_CHUNKS) return preferParagraphs ? markdownChunks(bytes, false) : undefined;
     let end = Math.min(start + MAX_CHUNK_BYTES, bytes.length);
     if (end < bytes.length) {
       // First prefer paragraphs near the end of each chunk, then preserve a
       // complete UTF-8 character even on a long line with no headings.
-      const paragraph = bytes.lastIndexOf(10, end - 1);
+      const paragraph = preferParagraphs ? bytes.lastIndexOf(10, end - 1) : -1;
       if (paragraph >= end - (MAX_CHUNK_BYTES >> 2)) {
         end = paragraph + 1;
       } else {
@@ -248,12 +251,12 @@ function providerResult(output: string, diagnostics: string, code: number, logUs
   return fail("adapter_unavailable");
 }
 
-async function readBounded(reader: ReadableStreamDefaultReader<Uint8Array>, limit: number): Promise<string> {
+async function readBounded(reader: ReadableStreamDefaultReader<Uint8Array>, limit: number, outputDecoder: TextDecoder): Promise<string> {
   const parts: Uint8Array[] = [];
   let size = 0;
   for (;;) {
     const { value, done } = await reader.read();
-    if (done) return decoder.decode(Buffer.concat(parts, size));
+    if (done) return outputDecoder.decode(Buffer.concat(parts, size));
     size += value.length;
     if (size > limit) throw new Error("provider output limit exceeded");
     parts.push(value);
@@ -303,7 +306,7 @@ async function runProvider(
   let reaped = false;
 
   try {
-    const completion = Promise.all([readBounded(stdout, MAX_PROVIDER_BYTES), readBounded(stderr, 16 << 10), proc.exited])
+    const completion = Promise.all([readBounded(stdout, MAX_PROVIDER_BYTES, stdoutDecoder), readBounded(stderr, 16 << 10, decoder), proc.exited])
       .then(([output, diagnostics, code]): ProviderResult => {
         reaped = true;
         if (token !== undefined) return providerResult(output, diagnostics, code, logUsage);

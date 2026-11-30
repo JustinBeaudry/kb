@@ -210,7 +210,9 @@ kb remote ingest-clips --profile clips --endpoint https://memory.example.com \
 `KB_INGEST_ARGS` is optional. The adapter supplies the provider's tool and
 configuration restrictions itself. `KB_INGEST_TIMEOUT_MS` defaults to 180000
 milliseconds for the whole clip. The adapter limits processing to 12 chunks
-of up to 60,000 bytes each and one reduction. Larger clips remain available
+of up to 60,000 bytes each and one reduction. The adapter prefers paragraph
+boundaries and falls back to the largest UTF-8-safe chunks when those
+boundaries would use too many chunks. Clips over that limit remain available
 as source Markdown through the inbox.
 
 Use `--every 5` to keep the process running on a five-minute interval. The
@@ -218,7 +220,9 @@ range is 5–1440 minutes. Each iteration reloads the KB credential and prints
 a JSON summary with counts. A one-shot run with content failures exits 2.
 A missing or revoked login stops the schedule without incrementing attempts.
 Run a one-shot command with `--retry-failed` to reset quarantined clips after
-correcting the problem. Failed clips stay available to inspect.
+correcting the problem. With `--every`, only the initial reset phase retries
+transient failures. Once that phase succeeds, later runs process pending clips.
+Failed clips stay available to inspect.
 
 On macOS, put the one-shot command in an operator-owned wrapper that loads
 the subscription token from a secret manager, then has `exec` run `kb`. A user

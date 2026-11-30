@@ -49,3 +49,39 @@ test("retries admission refusals while gathering project context", async () => {
   ]);
   expect(waits).toEqual([2000]);
 });
+
+test.each(["60", "Wed, 21 Oct 2099 07:28:00 GMT"])("does not resend a completion with an unsupported Retry-After delay (%s)", async (retryAfter) => {
+  const requests: string[] = [];
+  const gateway = new HTTPClipGateway("https://kb.example.org", "1".repeat(64), Object.assign(
+    async (input: string | URL | Request) => {
+      requests.push(String(input));
+      return Response.json({ code: "unavailable" }, { status: 429, headers: { "Retry-After": retryAfter } });
+    }, { preconnect: fetch.preconnect },
+  ), async () => {});
+  const signal = new AbortController().signal;
+  const result = await gateway.completeClip(clip.clip_id, { project_id: "p", expected_revision: "revision", outcome: "ingested", drafts: [] }, signal);
+  expect(result).toEqual({ ok: false, error: { code: "unavailable" } });
+  expect(requests).toEqual(["https://kb.example.org/v1/clips/clip%2Fa:complete"]);
+});
+
+test("does not resend context retrieval before a long Retry-After", async () => {
+  const requests: string[] = [];
+  const gateway = new HTTPClipGateway("https://kb.example.org", "1".repeat(64), Object.assign(
+    async (input: string | URL | Request) => {
+      requests.push(String(input));
+      return Response.json({ code: "unavailable" }, { status: 429, headers: { "Retry-After": "60" } });
+    }, { preconnect: fetch.preconnect },
+  ), async () => {});
+  expect(await gateway.context({ ...clip, status: "pending" }, new AbortController().signal)).toEqual({ ok: false, error: { code: "unavailable" } });
+  expect(requests).toEqual(["https://kb.example.org/v1/retrieval:orient"]);
+});
+
+test("marks a lost completion response as an unknown outcome", async () => {
+  const gateway = new HTTPClipGateway("https://kb.example.org", "1".repeat(64), Object.assign(
+    async () => { throw new Error("connection dropped"); },
+    { preconnect: fetch.preconnect },
+  ));
+  const signal = new AbortController().signal;
+  const result = await gateway.completeClip(clip.clip_id, { project_id: "p", expected_revision: "revision", outcome: "ingested", drafts: [] }, signal);
+  expect(result).toEqual({ ok: false, error: { code: "unavailable", unknownOutcome: true } });
+});

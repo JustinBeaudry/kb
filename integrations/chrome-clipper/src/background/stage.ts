@@ -46,7 +46,7 @@ export class ClipperStaging {
         digest, policy_revision: policy.revision,
       } satisfies ClipStageInput;
       const { clip_id: clipId, duplicate } = await client.stageClip(body).catch(async (error: unknown) => {
-        if (!(error instanceof KBError) || error.status !== 429) throw error;
+        if (!(error instanceof KBError) || (error.status !== 429 || error.detail.retryAfterUnrecognized)) throw error;
         const delay = Math.max(1000, (error.detail.retryAfterSeconds ?? 1) * 1000);
         if (!Number.isFinite(delay) || delay > largestAutomaticWait) throw error;
         await this.wait(delay);

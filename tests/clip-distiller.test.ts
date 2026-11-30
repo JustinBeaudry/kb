@@ -61,6 +61,14 @@ int main(int argc, char **argv) {
     puts("{\"type\":\"result\",\"is_error\":false,\"result\":\"{\\\"claims\\\":[{\\\"kind\\\":\\\"fact\\\",\\\"text\\\":\\\"Nope\\\",\\\"scope\\\":\\\"other\\\"}]}\"}");
     return 0;
   }
+  if (strcmp(model, "invalid-utf8-fixture") == 0) {
+    result("fact", "invalid \xff text");
+    return 0;
+  }
+  if (strcmp(model, "budget-fixture") == 0) {
+    puts("{\"type\":\"result\",\"is_error\":false,\"result\":\"{\\\"claims\\\":[]}\",\"usage\":{}}");
+    return 0;
+  }
   if (strcmp(model, "auth-fixture") == 0) {
     fputs("Not logged in. Run /login.", stderr);
     return 1;
@@ -135,6 +143,19 @@ describe.skipIf(process.platform !== "darwin" || !Bun.which("cc"))("isolated Cla
     expect(await run("good-fixture", sections.join(""))).toEqual({
       ok: true, value: [{ kind: "fact", text: "retry uses backoff" }],
     });
+  });
+
+  test("keeps long paragraphs within the available chunk budget", async () => {
+    const markdown = ("x".repeat(45_000) + "\n").repeat(13);
+    const usage: ClipDistillUsage[] = [];
+    const result = await run("budget-fixture", markdown, { logUsage: (record) => usage.push(record) });
+    expect(result).toEqual({ ok: true, value: [] });
+    expect(usage.length).toBeGreaterThanOrEqual(Math.ceil(Buffer.byteLength(markdown) / 60_000));
+    expect(usage.length).toBeLessThanOrEqual(12);
+  });
+
+  test("rejects malformed UTF-8 in provider stdout", async () => {
+    expect(await run("invalid-utf8-fixture", "a clip")).toEqual({ ok: false, error: { code: "invalid_output" } });
   });
 
   test("rejects authority-bearing draft fields", async () => {

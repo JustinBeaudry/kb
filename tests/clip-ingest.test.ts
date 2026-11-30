@@ -44,16 +44,45 @@ test("ingests verified source bytes with the existing project context in one com
   expect(changes).toEqual([{ project_id: "project", expected_revision: "revision", outcome: "ingested", drafts: [draft] }]);
 });
 
-test("reconciles a lost completion response with metadata and never files the batch twice", async () => {
+test("replays the exact request after an ambiguous completion response", async () => {
   const { gateway, changes } = fixtures();
   const complete = gateway.completeClip;
+  const requests: Parameters<ClipGateway["completeClip"]>[1][] = [];
   gateway.completeClip = async (...args) => {
-    await complete(...args);
-    return { ok: false, error: { code: "unavailable" } };
+    requests.push(args[1]);
+    if (requests.length === 1) {
+      await complete(...args);
+      return { ok: false, error: { code: "unavailable", unknownOutcome: true } };
+    }
+    return ok({ clip: { ...clip, status: "ingested" } });
   };
   const service = new ClipIngestService(gateway, { distill: async () => ok([draft]) });
   expect(await service.run({ project: "project", limit: 10 }, new AbortController().signal)).toEqual(ok({ ingested: 1, failed: 0, skipped: 0 }));
   expect(changes).toHaveLength(1);
+  expect(requests).toEqual([changes[0]!, changes[0]!]);
+});
+
+test("counts a competing completion as skipped after an ambiguous response", async () => {
+  const { gateway } = fixtures();
+  let attempts = 0;
+  gateway.completeClip = async () => ++attempts === 1
+    ? { ok: false, error: { code: "unavailable", unknownOutcome: true } }
+    : { ok: false, error: { code: "conflict" } };
+  const service = new ClipIngestService(gateway, { distill: async () => ok([draft]) });
+  expect(await service.run({ project: "project", limit: 10 }, new AbortController().signal)).toEqual(ok({ ingested: 0, failed: 0, skipped: 1 }));
+  expect(attempts).toBe(2);
+});
+
+test("does not replay a definite admission refusal", async () => {
+  const { gateway } = fixtures();
+  let attempts = 0;
+  gateway.completeClip = async () => {
+    attempts++;
+    return { ok: false, error: { code: "unavailable" } };
+  };
+  const service = new ClipIngestService(gateway, { distill: async () => ok([draft]) });
+  expect(await service.run({ project: "project", limit: 10 }, new AbortController().signal)).toEqual({ ok: false, error: { code: "unavailable" } });
+  expect(attempts).toBe(1);
 });
 
 test("refuses corrupt bytes, records the source failure and continues to healthy clips", async () => {
@@ -98,10 +127,36 @@ test("an explicit retry resets a quarantined clip before normal ingestion", asyn
     return ok({ clip });
   };
   const service = new ClipIngestService(gateway, { distill: async () => ok([]) });
-  const result = await service.run({ project: "project", limit: 10, retryFailed: true }, new AbortController().signal);
+  const { signal } = new AbortController();
+  expect(await service.resetFailed("project", 10, signal)).toEqual(ok(undefined));
+  const result = await service.run({ project: "project", limit: 10 }, signal);
   expect(result).toEqual(ok({ ingested: 1, failed: 0, skipped: 0 }));
   expect(changes).toEqual([
     { project_id: "project", expected_revision: "quarantined", outcome: "retry" },
     { project_id: "project", expected_revision: "revision", outcome: "ingested", drafts: [] },
   ]);
+});
+
+test("a partial reset resumes on the remaining quarantined clip", async () => {
+  const { gateway } = fixtures();
+  const first: ClipMetadata = { ...clip, clip_id: "first", status: "failed" };
+  const remaining = { ...first, clip_id: "remaining" };
+  const failed = new Set([first, remaining]);
+  const attempts: string[] = [];
+  gateway.listClips = async () => ok({ clips: [...failed] });
+  gateway.completeClip = async (id) => {
+    attempts.push(id);
+    if (id === remaining.clip_id && attempts.length === 2) {
+      return { ok: false, error: { code: "unavailable" } };
+    }
+    for (const entry of failed) {
+      if (entry.clip_id === id) failed.delete(entry);
+    }
+    return ok({ clip });
+  };
+  const service = new ClipIngestService(gateway, { distill: async () => ok([]) });
+  const { signal } = new AbortController();
+  expect(await service.resetFailed("project", 10, signal)).toEqual({ ok: false, error: { code: "unavailable" } });
+  expect(await service.resetFailed("project", 10, signal)).toEqual(ok(undefined));
+  expect(attempts).toEqual(["first", "remaining", "remaining"]);
 });

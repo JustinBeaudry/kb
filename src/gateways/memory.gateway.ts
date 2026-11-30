@@ -171,12 +171,19 @@ const MAX_RETRY_WAIT_MS = 30_000;
  * a refusal that is safe to resend. 429 comes from the per-credential rate
  * guard and 503 with Retry-After from maintenance admission, both of which
  * refuse before the request is handled; any other failure may have committed. */
-export function retryWaitMs(response: Response, attempt: number): number | undefined {
-  const header = response.headers.get("Retry-After");
-  if (response.status !== 429 && !(response.status === 503 && header !== null)) return undefined;
-  const seconds = header !== null && /^\d{1,6}$/.test(header.trim()) ? Number(header.trim()) : undefined;
+export function admissionRetryWaitMs(status: number, seconds: number | undefined, attempt: number): number | undefined {
+  if (status !== 429 && !(status === 503 && seconds !== undefined)) return undefined;
+  const serverDelay = (seconds ?? 0) * 1000;
+  if (serverDelay > MAX_RETRY_WAIT_MS) return undefined;
   const backoff = Math.min(1000 * 2 ** attempt, MAX_RETRY_WAIT_MS);
-  return Math.min(Math.max(seconds !== undefined ? seconds * 1000 : 0, backoff), MAX_RETRY_WAIT_MS);
+  return Math.max(serverDelay, backoff);
+}
+
+export function retryWaitMs(response: Response, attempt: number): number | undefined {
+  const header = response.headers.get("Retry-After")?.trim();
+  if (header !== undefined && !/^\d+$/.test(header)) return undefined;
+  const seconds = header === undefined ? undefined : Number(header);
+  return admissionRetryWaitMs(response.status, seconds, attempt);
 }
 
 const realWait = (ms: number) => new Promise<void>((resolve) => setTimeout(resolve, ms));

@@ -20,13 +20,15 @@
         <label for="origin">Remote KB origin</label>
         <input id="origin" type="url" placeholder="https://kb.example.com" spellcheck="false" autocomplete="url" required>
         <button class="primary" id="sign-in" type="submit">Sign in with OAuth</button>
-        <details id="bearer-mode">
-          <summary>Use enrolled bearer token</summary>
-          <label for="bearer">Loopback development bearer</label>
-          <input id="bearer" type="password" spellcheck="false" autocomplete="off">
-          <button id="connect-bearer" type="button">Connect with bearer</button>
-        </details>
       </form>
+      <details id="bearer-mode">
+        <summary>Use enrolled bearer token</summary>
+        <form id="connect-with-bearer">
+          <label for="bearer">Loopback development bearer</label>
+          <input id="bearer" type="password" spellcheck="false" autocomplete="off" required>
+          <button id="connect-bearer" type="submit">Connect with bearer</button>
+        </form>
+      </details>
     </section>
 
     <form id="clip" hidden>

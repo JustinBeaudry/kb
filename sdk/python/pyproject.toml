@@ -12,3 +12,6 @@ build-backend = "setuptools.build_meta"
 
 [tool.setuptools]
 packages = ["kb_client"]
+
+[tool.ruff.lint]
+extend-select = ["F403"]

@@ -31,6 +31,7 @@ type clipCapture interface {
 	stage(context.Context, string, ArtifactInput, io.Reader, func(context.Context, Tx) error) (domain.Artifact, error)
 	policy(context.Context, Tx, domain.Artifact) error
 	verifyObject(context.Context, domain.Artifact) error
+	retireMissingClip(context.Context, domain.Artifact, func(context.Context, Tx) error) error
 	publish(context.Context, Tx, domain.Artifact) (domain.Receipt, error)
 }
 
@@ -146,6 +147,10 @@ func clipScope(c domain.Clip) domain.Scope {
 }
 
 func (s *ClipService) Stage(ctx context.Context, p domain.Principal, in domain.StageClip) (domain.Clip, bool, error) {
+	return s.stageClip(ctx, p, in, true)
+}
+
+func (s *ClipService) stageClip(ctx context.Context, p domain.Principal, in domain.StageClip, recoverMissing bool) (domain.Clip, bool, error) {
 	project, err := domain.DefaultProject(in.ProjectID, p.ProjectIDs)
 	if err != nil {
 		return domain.Clip{}, false, err
@@ -169,6 +174,7 @@ func (s *ClipService) Stage(ctx context.Context, p domain.Principal, in domain.S
 	artifactInput := ArtifactInput{Scope: clipScope(fresh), Digest: in.Digest, Bytes: int64(fresh.Bytes), PolicyRevision: in.PolicyRevision, SourceLocator: clipLocator(normalized), SourcePath: "clips/" + id + ".md"}
 	fresh.ArtifactID = artifactIdentity(p.ClientID, artifactInput)
 	var reserved domain.Clip
+	var resumingRetirement bool
 	err = s.tx.Within(ctx, func(ctx context.Context, tx Tx) error {
 		if err := s.authorize(ctx, tx, p, clipScope(fresh), "artifacts:write"); err != nil {
 			return err
@@ -198,8 +204,9 @@ func (s *ClipService) Stage(ctx context.Context, p domain.Principal, in domain.S
 				reserved = c
 				return nil
 			}
-			if a.State == domain.ArtifactReady || (a.State == domain.ArtifactStaged && c.PolicyRevision == in.PolicyRevision) {
+			if a.State == domain.ArtifactReady || a.State == domain.ArtifactAbandoning || (a.State == domain.ArtifactStaged && c.PolicyRevision == in.PolicyRevision) {
 				reserved = c
+				resumingRetirement = a.State == domain.ArtifactAbandoning
 				return nil
 			}
 		}
@@ -224,7 +231,7 @@ func (s *ClipService) Stage(ctx context.Context, p domain.Principal, in domain.S
 		return nil
 	}
 	var a domain.Artifact
-	if reserved.Digest == in.Digest && reserved.PolicyRevision == in.PolicyRevision {
+	if !resumingRetirement && reserved.Digest == in.Digest && reserved.PolicyRevision == in.PolicyRevision {
 		artifactInput.Bytes = int64(reserved.Bytes)
 		a, err = s.capture.stage(ctx, reserved.Uploader, artifactInput, bytes.NewReader(in.Markdown), check)
 	} else {
@@ -242,8 +249,20 @@ func (s *ClipService) Stage(ctx context.Context, p domain.Principal, in domain.S
 	if err != nil {
 		return domain.Clip{}, false, err
 	}
-	if err = s.capture.verifyObject(ctx, a); err != nil {
-		return domain.Clip{}, false, err
+	if a.State != domain.ArtifactAbandoning {
+		err = s.capture.verifyObject(ctx, a)
+		if err != nil && (!recoverMissing || reserved.ArtifactID == fresh.ArtifactID || !errors.Is(err, domain.ErrIncomplete)) {
+			return domain.Clip{}, false, err
+		}
+	}
+	if err != nil || a.State == domain.ArtifactAbandoning {
+		if !recoverMissing {
+			return domain.Clip{}, false, domain.ErrIncomplete
+		}
+		if err = s.capture.retireMissingClip(ctx, a, check); err != nil {
+			return domain.Clip{}, false, err
+		}
+		return s.stageClip(ctx, p, in, false)
 	}
 	duplicate := false
 	err = s.tx.Within(ctx, func(ctx context.Context, tx Tx) error {
@@ -377,17 +396,9 @@ func (s *ClipService) Read(ctx context.Context, p domain.Principal, project, id 
 	if !a.ObjectAvailable {
 		return domain.Clip{}, nil, domain.ErrIncomplete
 	}
-	r, err := s.objects.Open(ctx, a.ObjectKey)
+	content, err := s.readClipContent(ctx, c, a)
 	if err != nil {
 		return c, nil, err
-	}
-	content, err := io.ReadAll(io.LimitReader(r, MaxArtifactBytes+1))
-	closeErr := r.Close()
-	if err != nil || closeErr != nil {
-		return c, nil, domain.ErrUnavailable
-	}
-	if len(content) != c.Bytes || !utf8.Valid(content) || TokenDigest(string(content)) != c.Digest {
-		return c, nil, domain.ErrIncomplete
 	}
 	err = s.tx.Within(ctx, func(ctx context.Context, tx Tx) error {
 		current, source, err := s.get(ctx, tx, p, project, id)
@@ -407,6 +418,25 @@ func (s *ClipService) Read(ctx context.Context, p domain.Principal, project, id 
 		return domain.Clip{}, nil, err
 	}
 	return c, content, nil
+}
+
+func (s *ClipService) readClipContent(ctx context.Context, c domain.Clip, a domain.Artifact) ([]byte, error) {
+	if !a.ObjectAvailable {
+		return nil, domain.ErrIncomplete
+	}
+	r, err := s.objects.Open(ctx, a.ObjectKey)
+	if err != nil {
+		return nil, err
+	}
+	content, err := io.ReadAll(io.LimitReader(r, MaxArtifactBytes+1))
+	closeErr := r.Close()
+	if err != nil || closeErr != nil {
+		return nil, domain.ErrUnavailable
+	}
+	if len(content) != c.Bytes || !utf8.Valid(content) || TokenDigest(string(content)) != c.Digest {
+		return nil, domain.ErrIncomplete
+	}
+	return content, nil
 }
 
 func validateClipCompletion(in domain.CompleteClip) error {
@@ -430,6 +460,8 @@ func validateClipCompletion(in domain.CompleteClip) error {
 		return domain.ErrInvalidInput
 	}
 	total := 0
+	type draftIdentity struct{ kind, text string }
+	associations := make(map[draftIdentity][]string)
 	for _, draft := range in.Drafts {
 		total += len(draft.Text)
 		if total > domain.MaxClipDraftBytes || domain.ValidateIDs(draft.Text, draft.Kind) != nil || len(draft.Kind) > 256 || len(draft.EntityIDs) > 50 {
@@ -440,6 +472,14 @@ func validateClipCompletion(in domain.CompleteClip) error {
 				return domain.ErrInvalidInput
 			}
 		}
+		key := draftIdentity{kind: draft.Kind, text: draft.Text}
+		ids := slices.Clone(draft.EntityIDs)
+		slices.Sort(ids)
+		ids = slices.Compact(ids)
+		if previous, duplicate := associations[key]; duplicate && !slices.Equal(previous, ids) {
+			return domain.ErrInvalidInput
+		}
+		associations[key] = ids
 	}
 	return nil
 }
@@ -455,11 +495,34 @@ func (s *ClipService) Complete(ctx context.Context, p domain.Principal, in domai
 	if err != nil {
 		return domain.Clip{}, err
 	}
-	c, _, err := s.Read(ctx, p, project, in.ID, in.Outcome != domain.ClipIngested)
+	fingerprint := captureID(p.ClientID, in.ID, in.ExpectedRevision, in.Outcome, in.FailureCode, nonEmptyClipDrafts(in.Drafts))
+	var c domain.Clip
+	var source domain.Artifact
+	validTransition := func(c domain.Clip) bool {
+		return c.Revision == in.ExpectedRevision && c.Status != domain.ClipIngested && (in.Outcome == domain.ClipRetry) == (c.Status == domain.ClipFailed)
+	}
+	err = s.tx.Within(ctx, func(ctx context.Context, tx Tx) error {
+		var err error
+		c, source, err = s.get(ctx, tx, p, project, in.ID)
+		if err != nil {
+			return err
+		}
+		if c.CompletionFingerprint != fingerprint && !validTransition(c) {
+			return domain.ErrConflict
+		}
+		return nil
+	})
 	if err != nil {
 		return domain.Clip{}, err
 	}
-	fingerprint := captureID(p.ClientID, c.ID, in.ExpectedRevision, in.Outcome, in.FailureCode, nonEmptyClipDrafts(in.Drafts))
+	if c.CompletionFingerprint == fingerprint {
+		return c, nil
+	}
+	if in.Outcome == domain.ClipIngested {
+		if _, err = s.readClipContent(ctx, c, source); err != nil {
+			return domain.Clip{}, err
+		}
+	}
 	err = s.tx.Within(ctx, func(ctx context.Context, tx Tx) error {
 		var a domain.Artifact
 		var err error
@@ -470,8 +533,16 @@ func (s *ClipService) Complete(ctx context.Context, p domain.Principal, in domai
 		if c.CompletionFingerprint == fingerprint {
 			return nil
 		}
-		if c.Revision != in.ExpectedRevision || c.Status == domain.ClipIngested || (in.Outcome == domain.ClipRetry) != (c.Status == domain.ClipFailed) {
+		if !validTransition(c) {
 			return domain.ErrConflict
+		}
+		if in.Outcome == domain.ClipIngested {
+			if !a.ObjectAvailable {
+				return domain.ErrIncomplete
+			}
+			if a.ObjectKey != source.ObjectKey || a.Generation != source.Generation {
+				return domain.ErrStale
+			}
 		}
 		switch in.Outcome {
 		case domain.ClipIngested:

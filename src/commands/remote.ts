@@ -107,7 +107,7 @@ export function createRemoteCommand(dependencies: {
   async run({ args, rawArgs }) {
     try {
       const action = args.action;
-      const known = new Set(["_", "action", "profile", "endpoint", "project", "task", "session", "query", "entities", "applicability", "mode", "id", "locator", "budget", "depth", "visited", "start", "end", "continuation", "scope", "limit", "every", "retry-failed"]);
+      const known = new Set(["_", "action", "profile", "endpoint", "project", "task", "session", "query", "entities", "applicability", "mode", "id", "locator", "budget", "depth", "visited", "start", "end", "continuation", "scope", "limit", "every", "retry-failed", "retryFailed"]);
       if (!action || !["login", "credential-set", "orient", "search", "fetch", "status", "mcp", "ingest-clips"].includes(action)) throw usage("Give one action: login, credential-set, orient, search, fetch, status, mcp, or ingest-clips.");
       if (!args.profile) throw usage("--profile is required.");
       if (!args.endpoint) throw usage("--endpoint is required.");
@@ -115,7 +115,7 @@ export function createRemoteCommand(dependencies: {
       if (Object.keys(args).some((key) => !known.has(key))) throw usage("Unknown option; run kb remote --help.");
       if (!canonicalOrigin(args.endpoint)) throw usage("--endpoint must be an HTTPS origin, or HTTP on 127.0.0.1 or [::1].");
       if (action === "ingest-clips") {
-        if (Object.keys(args).some((key) => !["_", "action", "profile", "endpoint", "project", "limit", "every", "retry-failed"].includes(key))) throw usage("ingest-clips takes --profile, --endpoint, --project, --limit, --every, and --retry-failed.");
+        if (Object.keys(args).some((key) => !["_", "action", "profile", "endpoint", "project", "limit", "every", "retry-failed", "retryFailed"].includes(key))) throw usage("ingest-clips takes --profile, --endpoint, --project, --limit, --every, and --retry-failed.");
         const limit = integer(args.limit, 10)!;
         const every = integer(args.every, undefined);
         if (limit < 1 || limit > 50) throw usage("--limit must be 1..50.");
