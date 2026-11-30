@@ -21,6 +21,7 @@ VerificationOutcome = Literal["supported", "unsupported", "ambiguous"]
 ORIENT_MAX_BYTES = 4096
 SEARCH_MAX_BYTES = 16384
 FETCH_MAX_BYTES = 16384
+CLAIM_MAX_BYTES = 1048576
 
 
 class ErrorCode(StrEnum):
@@ -299,7 +300,8 @@ class EvidenceArg(ToolArgs):
 
 
 class SubmitCandidateArgs(ToolArgs):
-    text: str = Field(min_length=1, max_length=16384)
+    # A whole note may be one claim; the server enforces the byte limit.
+    text: str = Field(min_length=1, max_length=CLAIM_MAX_BYTES)
     kind: Literal["finding", "correction", "hypothesis", "question"] = "finding"
     evidence: list[EvidenceArg] = Field(default_factory=list, max_length=50)
     depends_on: list[str] = Field(default_factory=list, max_length=50)

@@ -354,3 +354,36 @@ def test_collector_failure_is_reported_not_retried_elsewhere(output: bytes) -> N
 
     assert receipt.states == ("failed",)
     assert len(runner.calls) == 1  # no flush, no direct upload fallback
+
+
+def excerpt_chunk(**overrides: object) -> dict[str, object]:
+    text = "## Fleet\nThe fleet sails."
+    fields: dict[str, object] = {
+        "text": text,
+        "warnings": ["claim_excerpt"],
+        "passage": {"start_byte": 40, "end_byte": 40 + len(text.encode()), "source_bytes": 1048576},
+    }
+    return chunk(**{**fields, **overrides})
+
+
+def test_search_shows_labeled_section_of_a_long_claim() -> None:
+    gw = gateway(lambda _: httpx.Response(200, json=envelope(excerpt_chunk())))
+    result = gw.search(SCOPE, "fleet", 4096)
+    assert result.chunks[0].text.endswith("The fleet sails.")
+    assert "claim_excerpt" in result.chunks[0].warnings
+
+
+@pytest.mark.parametrize(
+    "overrides",
+    [
+        {"warnings": []},
+        {"warnings": ["claim_excerpt", "partial_source_passage"]},
+        {"passage": {"start_byte": 0, "end_byte": 3, "source_bytes": 1048576}},
+        {"passage": {"start_byte": 0, "end_byte": 24, "source_bytes": 1048577}},
+    ],
+)
+def test_search_rejects_unlabeled_or_inconsistent_passages(overrides: dict[str, object]) -> None:
+    gw = gateway(lambda _: httpx.Response(200, json=envelope(excerpt_chunk(**overrides))))
+    with pytest.raises(MemoryApiError) as err:
+        gw.search(SCOPE, "fleet", 4096)
+    assert err.value.code is ErrorCode.UNAVAILABLE

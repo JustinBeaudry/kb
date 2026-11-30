@@ -163,7 +163,7 @@ func (e *HostAdminProcessExecutor) Execute(ctx context.Context, r domain.HostAdm
 	if err != nil {
 		return result, err
 	}
-	if len(r.InputJSON) > 1<<20 {
+	if len(r.InputJSON) > domain.MaxAdminInputBytes {
 		return result, domain.ErrInvalidInput
 	}
 	needsSink := domain.HostAdminIssuesCredential(r.Action)

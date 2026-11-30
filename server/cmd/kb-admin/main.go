@@ -228,7 +228,7 @@ type administration struct {
 }
 type adminFactory func(context.Context, bool) (administration, func(), error)
 
-const maxAdminInput = 1 << 20
+const maxAdminInput = domain.MaxAdminInputBytes
 
 func run(ctx context.Context, args []string, output io.Writer) error {
 	ctx = domain.WithOperationOutcome(ctx)

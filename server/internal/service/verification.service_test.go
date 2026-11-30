@@ -8,6 +8,7 @@ import (
 	"github.com/stretchr/testify/require"
 	"io"
 	"slices"
+	"strings"
 	"testing"
 	"time"
 )
@@ -576,5 +577,35 @@ func TestOwnerCanInvalidateValidSupersededRevision(t *testing.T) {
 			require.NoError(t, err)
 			assert.Equal(t, domain.ClaimInvalidated, f.states[first].Status)
 		})
+	}
+}
+
+// A whole note verified as written fits the draft and snapshot bounds, and the
+// snapshot digest still changes when any claim's text changes.
+func TestWholeNoteAdjudicationFitsAndStaysTextBound(t *testing.T) {
+	note := strings.Repeat("<&>", domain.MaxClaimTextBytes/3)
+	draft := AdjudicationDraft{ProjectID: "project", CandidateRevision: "revision", ExpectedCandidateHead: "revision", Action: "verify", IdempotencyKey: "key", TargetID: "target", TargetText: note, TargetKind: "finding", Excerpts: []ExcerptSelection{{ArtifactID: "source", SourceRevision: "r", SourceDigest: TokenDigest("bytes"), ExpectedExcerptDigest: TokenDigest("bytes"), Start: 0, End: 5}}}
+	require.NoError(t, validateAdjudication(draft))
+	snap := adjudicationSnapshot{Candidate: domain.RevisionState{Claim: domain.ClaimRevision{Revision: "revision", Text: note}}}
+	for i := range 40 {
+		snap.Support = append(snap.Support, domain.RevisionState{Claim: domain.ClaimRevision{Revision: fmt.Sprint("support-", i), Text: note}})
+	}
+	digest, err := snapshotDigest(draft, snap)
+	require.NoError(t, err)
+	assert.Equal(t, note, draft.TargetText, "the caller's draft is unchanged")
+	assert.Equal(t, note, snap.Support[0].Claim.Text, "the caller's snapshot is unchanged")
+	for _, change := range []func(*AdjudicationDraft, *adjudicationSnapshot){
+		func(d *AdjudicationDraft, _ *adjudicationSnapshot) { d.TargetText += "!" },
+		func(_ *AdjudicationDraft, s *adjudicationSnapshot) { s.Candidate.Claim.Text += "!" },
+		func(_ *AdjudicationDraft, s *adjudicationSnapshot) {
+			s.Support = slices.Clone(s.Support)
+			s.Support[3].Claim.Text += "!"
+		},
+	} {
+		d, s := draft, snap
+		change(&d, &s)
+		other, err := snapshotDigest(d, s)
+		require.NoError(t, err)
+		assert.NotEqual(t, digest, other)
 	}
 }

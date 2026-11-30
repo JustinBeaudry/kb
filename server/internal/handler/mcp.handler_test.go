@@ -464,7 +464,7 @@ func TestMCPProtocolFraming(t *testing.T) {
 		{"oversized batch", `[` + strings.TrimSuffix(strings.Repeat(`{"jsonrpc":"2.0","id":1,"method":"ping"},`, 17), ",") + `]`, -32600},
 		{"wrong version", `{"jsonrpc":"1.0","id":1,"method":"ping"}`, -32600},
 		{"unknown method", `{"jsonrpc":"2.0","id":1,"method":"resources/list"}`, -32601},
-		{"oversized", `{"jsonrpc":"2.0","id":1,"method":"ping","params":{"x":"` + strings.Repeat("a", 1<<20) + `"}}`, -32600},
+		{"oversized", `{"jsonrpc":"2.0","id":1,"method":"ping","params":{"x":"` + strings.Repeat("a", mcpMaxFrame) + `"}}`, -32600},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			b := &mcpBackend{}
@@ -1034,28 +1034,43 @@ func mcpRealServices(t *testing.T) (*mcpRealServiceFixture, *mcpRealServiceAdapt
 	return f, &mcpRealServiceAdapter{mcpBackend: &mcpBackend{}, retrieval: r, checkpoints: service.NewCheckpointService(mcpDirectTx{}, f, f), principal: p}
 }
 
-func TestMCPRealServiceLargeClaimContinuation(t *testing.T) {
+func TestMCPRealServiceLargeClaimsAreExcerptedAndReadableWhole(t *testing.T) {
 	f, a := mcpRealServices(t)
 	for i := range 2 {
-		f.claims = append(f.claims, domain.ClaimRevision{ClaimID: fmt.Sprintf("c%d", i), Revision: fmt.Sprintf("r%d", i), Text: strings.Repeat("x", 1900), Scope: domain.Scope{ProjectID: "demo"}, Status: domain.ClaimVerified})
+		f.claims = append(f.claims, domain.ClaimRevision{ClaimID: fmt.Sprintf("c%d", i), Revision: fmt.Sprintf("r%d", i), Text: strings.Repeat(fmt.Sprint(i), 1900), Scope: domain.Scope{ProjectID: "demo"}, Status: domain.ClaimVerified})
 	}
 	s := NewMCPServer(a, a, a, a)
-	cursor := ""
-	for i := range 2 {
-		line := exchangeServer(t, s, call(i+1, "memory_orient", fmt.Sprintf(`{"project_id":"demo","max_depth":0,"budget_bytes":4096,"continuation":%q}`, cursor)))[0]
+	// One orientation page holds an excerpt of each long claim.
+	line := exchangeServer(t, s, call(1, "memory_orient", `{"project_id":"demo","max_depth":0,"budget_bytes":4096}`))[0]
+	require.LessOrEqual(t, len(line)+1, 4096)
+	reply := decodeReply(t, line)
+	require.False(t, reply.Result.IsError, line)
+	chunks := toolPayload(t, reply)["chunks"].([]any)
+	require.Len(t, chunks, 2)
+	for _, c := range chunks {
+		require.Contains(t, c.(map[string]any)["warnings"], "claim_excerpt")
+		require.Equal(t, float64(1900), c.(map[string]any)["passage"].(map[string]any)["source_bytes"])
+	}
+	// Searching with a claim's id reads all of it, page by page.
+	cursor, text := "", ""
+	for i := range 10 {
+		line := exchangeServer(t, s, call(i+2, "memory_orient", fmt.Sprintf(`{"project_id":"demo","query":"c1","max_depth":0,"budget_bytes":4096,"continuation":%q}`, cursor)))[0]
 		require.LessOrEqual(t, len(line)+1, 4096)
 		reply := decodeReply(t, line)
-		require.False(t, reply.Result.IsError, "page %d: %s", i, line)
+		require.False(t, reply.Result.IsError, line)
 		payload := toolPayload(t, reply)
-		chunks := payload["chunks"].([]any)
-		require.Len(t, chunks, 1)
-		require.Equal(t, strings.Repeat("x", 1900), chunks[0].(map[string]any)["text"])
-		cursor, _ = payload["continuation"].(string)
-		if i == 0 {
-			require.NotEmpty(t, cursor)
+		// This fixture's search returns every claim; the graph returns only
+		// the claim whose id was asked for.
+		for _, c := range payload["chunks"].([]any) {
+			if c.(map[string]any)["record_id"] == "c1" {
+				text += c.(map[string]any)["text"].(string)
+			}
+		}
+		if cursor, _ = payload["continuation"].(string); cursor == "" {
+			break
 		}
 	}
-	require.Empty(t, cursor)
+	require.Equal(t, strings.Repeat("1", 1900), text)
 }
 
 func TestMCPRealCheckpointTinyBudgetNeverCommitsWithoutRevision(t *testing.T) {
@@ -1143,28 +1158,23 @@ func TestMCPRealCheckpointRevisionEnablesUpdate(t *testing.T) {
 	require.NotEqual(t, revision, f.checkpoint.Revision)
 }
 
-func TestMCPRealContinuationReportsUnreadableLaterClaim(t *testing.T) {
+func TestMCPRealOrientShowsLongClaimBesideShortOne(t *testing.T) {
 	f, a := mcpRealServices(t)
 	for i, size := range []int{80, 5000} {
 		f.claims = append(f.claims, domain.ClaimRevision{ClaimID: fmt.Sprintf("c%d", i), Revision: fmt.Sprintf("r%d", i), Text: strings.Repeat("x", size), Scope: domain.Scope{ProjectID: "demo"}, Status: domain.ClaimVerified})
 	}
 	s := NewMCPServer(a, a, a, a)
-	args := `{"project_id":"demo","max_depth":0,"budget_bytes":4096`
-	line := exchangeServer(t, s, call(1, "memory_orient", args+`}`))[0]
+	line := exchangeServer(t, s, call(1, "memory_orient", `{"project_id":"demo","max_depth":0,"budget_bytes":4096}`))[0]
+	require.LessOrEqual(t, len(line)+1, 4096)
 	reply := decodeReply(t, line)
 	require.False(t, reply.Result.IsError, line)
-	cursor := toolPayload(t, reply)["continuation"].(string)
-	line = exchangeServer(t, s, call(2, "memory_orient", fmt.Sprintf(`%s,"continuation":%q}`, args, cursor)))[0]
-	require.LessOrEqual(t, len(line)+1, 4096)
-	reply = decodeReply(t, line)
-	require.True(t, reply.Result.IsError, line)
 	payload := toolPayload(t, reply)
-	e := payload["error"].(map[string]any)
-	require.Equal(t, "budget", e["code"])
-	require.Contains(t, e["action"], "Restart without the continuation")
-	require.Contains(t, e["action"], "narrow")
 	require.NotContains(t, payload, "continuation")
-	require.NotContains(t, payload, "chunks")
+	chunks := payload["chunks"].([]any)
+	require.Len(t, chunks, 2)
+	require.Equal(t, strings.Repeat("x", 80), chunks[0].(map[string]any)["text"])
+	require.NotContains(t, chunks[0].(map[string]any), "passage")
+	require.Contains(t, chunks[1].(map[string]any)["warnings"], "claim_excerpt")
 }
 
 type mcpCycleBackend struct {
@@ -1193,7 +1203,7 @@ func TestMCPImmediateContinuationCycleFailsOnNextPage(t *testing.T) {
 
 func TestMCPRealContinuationSupportsMaximumRequestID(t *testing.T) {
 	f, a := mcpRealServices(t)
-	for i := range 2 {
+	for i := range 8 {
 		f.claims = append(f.claims, domain.ClaimRevision{ClaimID: fmt.Sprintf("c%d", i), Revision: fmt.Sprintf("r%d", i), Text: strings.Repeat("x", 1900), Scope: domain.Scope{ProjectID: "demo"}, Status: domain.ClaimVerified})
 	}
 	s := NewMCPServer(a, a, a, a)
@@ -1208,7 +1218,7 @@ func TestMCPRealContinuationSupportsMaximumRequestID(t *testing.T) {
 	reply = decodeReply(t, line)
 	require.False(t, reply.Result.IsError, line)
 	require.JSONEq(t, id, string(reply.ID))
-	require.Len(t, toolPayload(t, reply)["chunks"].([]any), 1)
+	require.NotEmpty(t, toolPayload(t, reply)["chunks"].([]any))
 }
 
 func TestMCPRealCheckpointContinuationIsIncremental(t *testing.T) {
@@ -1231,7 +1241,9 @@ func TestMCPRealCheckpointContinuationIsIncremental(t *testing.T) {
 	require.LessOrEqual(t, len(line)+1, 4096)
 	reply = decodeReply(t, line)
 	require.False(t, reply.Result.IsError, line)
-	require.Equal(t, strings.Repeat("x", 1900), toolPayload(t, reply)["chunks"].([]any)[0].(map[string]any)["text"])
+	chunk := toolPayload(t, reply)["chunks"].([]any)[0].(map[string]any)
+	require.Equal(t, "claim", chunk["record_id"])
+	require.Contains(t, chunk["warnings"], "claim_excerpt", "a long claim shows a section; searching its id reads it whole")
 }
 
 func TestMCPRealRevisionBoundIsUnknownAtMaximumBudget(t *testing.T) {

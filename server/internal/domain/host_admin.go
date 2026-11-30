@@ -5,6 +5,10 @@ import (
 	"os"
 )
 
+// MaxAdminInputBytes bounds owner input to kb-admin, which may carry a
+// whole-note claim.
+const MaxAdminInputBytes = MaxNoteWireBytes
+
 // Host IPC contains public options and bounded owner-requested input only.
 type HostAdminOptions struct {
 	OwnerID      string `json:"owner_id,omitempty"`

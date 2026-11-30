@@ -247,6 +247,10 @@ func validRetrievalResult(r memoryapi.RetrievalResult) bool {
 			if p.StartByte > p.EndByte || p.EndByte > p.SourceBytes || p.SourceBytes > domain.MaxArtifactBytes || p.EndByte-p.StartByte != int64(len(c.Text)) {
 				return false
 			}
+			// A partial span is labeled: a source passage or a claim excerpt.
+			if (p.StartByte != 0 || p.EndByte != p.SourceBytes) && !slices.Contains(c.Warnings, "partial_source_passage") && !slices.Contains(c.Warnings, "claim_excerpt") {
+				return false
+			}
 		}
 	}
 	return true
@@ -263,7 +267,9 @@ func validRetrievalForRequest(r memoryapi.RetrievalResult, request domain.Retrie
 		}
 	}
 	for _, c := range r.Chunks {
-		if c.Passage != nil {
+		// A claim's passage is the part of a long claim's text this page
+		// shows; it is never a source passage.
+		if c.Passage != nil && (!slices.Contains(c.Warnings, "claim_excerpt") || slices.Contains(c.Warnings, "partial_source_passage") || c.Passage.SourceBytes > domain.MaxClaimTextBytes) {
 			return false
 		}
 		switch c.ClaimStatus {

@@ -15,6 +15,10 @@ import (
 // every chunk is authorized by a single authoritative eligibility read.
 const ExportPageSize = 50
 
+// ExportPageBytes bounds the claim text in one export chunk (one claim of up
+// to domain.MaxClaimTextBytes always fits).
+const ExportPageBytes = 2 << 20
+
 const exportCapability = "memory:export"
 
 type ExportHead = domain.ExportHead
@@ -193,12 +197,20 @@ func (s *TransferService) Export(ctx context.Context, p domain.Principal, scope 
 		for _, c := range eligible.Claims {
 			visible[c.Revision] = c
 		}
-		for _, h := range heads {
+		textBytes := 0
+		for i, h := range heads {
 			c, ok := visible[h.Revision]
 			if !ok || c.ClaimID != h.ClaimID || !inScope(scope, c.Scope) {
 				out.Omitted++
 				continue
 			}
+			// Whole notes can be large: end the page before its text passes
+			// ExportPageBytes, keeping at least one claim so export advances.
+			if len(out.Claims) > 0 && textBytes+len(c.Text) > ExportPageBytes {
+				heads, more = heads[:i], true
+				break
+			}
+			textBytes += len(c.Text)
 			out.Claims = append(out.Claims, ExportedClaim{Claim: c, OriginTrust: weakestTrust(c.Evidence)})
 		}
 		if out.Omitted > 0 || eligible.Unavailable {

@@ -16,7 +16,8 @@ import (
 	"time"
 )
 
-const hostMaxFrame = 2 << 20
+// hostMaxFrame fits a request carrying the largest admin input.
+const hostMaxFrame = domain.MaxAdminInputBytes + 1<<20
 
 func ListenProtectedUnix(path string, uid int) (*net.UnixListener, error) {
 	if uid != os.Geteuid() || !filepath.IsAbs(path) {

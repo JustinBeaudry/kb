@@ -26,7 +26,7 @@ func NewMemoryService(tx Transactor, r MemoryRepository, a RetrievalRepository, 
 	return &MemoryService{tx, r, a, e, ref}
 }
 func (s *MemoryService) Submit(ctx context.Context, p domain.Principal, input domain.CandidateInput) (domain.ClaimRevision, error) {
-	if domain.ValidateIDs(input.ClaimID, input.Text, input.Kind, input.Scope.ProjectID, input.Scope.TaskID) != nil || len(input.Text) > 16384 || len(input.Evidence) > 50 || len(input.DependsOn) > 50 || len(input.EntityIDs) > 50 {
+	if domain.ValidateIDs(input.ClaimID, input.Text, input.Kind, input.Scope.ProjectID, input.Scope.TaskID) != nil || len(input.Text) > domain.MaxClaimTextBytes || len(input.Evidence) > 50 || len(input.DependsOn) > 50 || len(input.EntityIDs) > 50 {
 		return domain.ClaimRevision{}, domain.ErrInvalidInput
 	}
 	if e := authorize(ctx, p, "candidate:write", []string{input.Scope.ProjectID}); e != nil {

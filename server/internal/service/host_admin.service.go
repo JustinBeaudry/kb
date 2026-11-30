@@ -32,7 +32,7 @@ func NewHostAdminService(admission HostAdminAdmission, executor HostAdminExecuto
 }
 func (s *HostAdminService) Run(ctx context.Context, r domain.HostAdminRequest, sink *os.File) (domain.HostAdminResult, error) {
 	result := domain.HostAdminResult{RequestID: r.RequestID, Code: "maintenance", Stage: "admission"}
-	if r.Version != 1 || !validAdmissionName(r.RequestID) || !hostAdminAction(r.Action) || len(r.InputJSON) > 1<<20 {
+	if r.Version != 1 || !validAdmissionName(r.RequestID) || !hostAdminAction(r.Action) || len(r.InputJSON) > domain.MaxAdminInputBytes {
 		return result, domain.ErrInvalidInput
 	}
 	if s.admission == nil || s.executor == nil {

@@ -104,8 +104,11 @@ the other's operations. `memory:export` is granted only by explicit enrollment.
   deleted claim identities are refused by the server (`refused` with
   `deleted`/`forbidden`), including when the same bytes reappear under a new
   file name. A refused item is never retried under a fresh identity.
-- **Limits.** One file is at most 8 MiB of evidence and 16 KiB of candidate
-  text; larger files are omitted as `too_large` or `too_large_for_candidate`.
+- **Limits.** One file is at most 8 MiB of evidence and 1 MiB of candidate
+  text, so a whole note is one claim; larger files are omitted as `too_large`
+  or `too_large_for_candidate`. Search shows the heading section of a long
+  note that matches the query; searching with the note's claim ID reads it
+  whole, page by page.
   Non-UTF-8 files are omitted as `not_text`.
 
 ## Export

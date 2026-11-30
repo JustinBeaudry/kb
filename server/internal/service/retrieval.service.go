@@ -57,6 +57,9 @@ type retrievalCursor struct {
 	Auth, Knowledge, Deletion uint64
 	Head                      string `json:"h,omitempty"`
 	Offset                    int    `json:"o"`
+	// Start is the byte of the claim at Offset where the next page of its text
+	// begins, when the query asked for that claim's whole text.
+	Start int `json:"b,omitempty"`
 }
 
 func (s *RetrievalService) sign(c retrievalCursor, passage ...passageCursor) string {
@@ -73,7 +76,7 @@ func (s *RetrievalService) sign(c retrievalCursor, passage ...passageCursor) str
 func (s *RetrievalService) cursor(raw string) (retrievalCursor, error) {
 	var c retrievalCursor
 	data, e := s.verified(raw)
-	if e != nil || json.Unmarshal(data, &c) != nil || c.Offset < 0 || c.Offset > 50 {
+	if e != nil || json.Unmarshal(data, &c) != nil || c.Offset < 0 || c.Offset > 50 || c.Start < 0 || c.Start >= domain.MaxClaimTextBytes {
 		return c, domain.ErrStale
 	}
 	return c, nil
@@ -253,9 +256,20 @@ func (s *RetrievalService) Retrieve(ctx context.Context, p domain.Principal, inp
 				return e
 			}
 		}
+		terms := []string{}
+		if len(r.EntityIDs) == 0 {
+			terms = domain.QueryTerms(r.Query)
+		}
+		relevance := make(map[string]int, len(claims))
+		for _, c := range claims {
+			relevance[c.Revision] = domain.Relevance(c.Text, r.Query, terms)
+		}
 		sort.SliceStable(claims, func(i, j int) bool {
 			a, b := applicabilityRank(claims[i].Applicability, r.Applicability), applicabilityRank(claims[j].Applicability, r.Applicability)
 			if a != b {
+				return a > b
+			}
+			if a, b := relevance[claims[i].Revision], relevance[claims[j].Revision]; a != b {
 				return a > b
 			}
 			return claims[i].Revision < claims[j].Revision
@@ -271,11 +285,24 @@ func (s *RetrievalService) Retrieve(ctx context.Context, p domain.Principal, inp
 			counts[c.ClaimID]++
 		}
 		offset := old.Offset
-		if offset > len(claims) {
+		if offset > len(claims) || old.Start > 0 && (offset == len(claims) || old.Start >= len(claims[offset].Text)) {
 			return domain.ErrStale
 		}
+		excerpt := domain.ExcerptBytes(r.BudgetBytes)
 		for i := offset; i < len(claims); i++ {
 			c := claims[i]
+			// Asking for a claim by its id or revision reads its whole text,
+			// page by page. Any other query shows the section of a long claim
+			// that matches it best.
+			page := len(r.EntityIDs) == 0 && r.Query != "" && (r.Query == c.ClaimID || r.Query == c.Revision)
+			start, end := domain.ClaimExcerpt(c.Text, r.Query, terms, excerpt)
+			if page {
+				resume := 0
+				if i == offset {
+					resume = old.Start
+				}
+				start, end = domain.RuneSpan(c.Text, resume, min(len(c.Text), resume+r.BudgetBytes))
+			}
 			trust := domain.TrustSubmitted
 			if len(c.Evidence) > 0 {
 				trust = c.Evidence[0].Origin.Trust
@@ -300,36 +327,75 @@ func (s *RetrievalService) Retrieve(ctx context.Context, p domain.Principal, inp
 			if supersededSupport[c.Revision] {
 				warnings = append(warnings, "support_superseded")
 			}
-			chunk := domain.EvidenceChunk{RecordID: c.ClaimID, Revision: c.Revision, Text: c.Text, ClaimStatus: c.Status, OriginTrust: trust, Evidence: c.Evidence, Warnings: warnings, Applicability: targetApplicability(c.Applicability)}
-			if v := c.Verification; v != nil && c.Status != domain.ClaimCandidate {
-				outcome := v.Outcome
-				chunk.VerificationOutcome = &outcome
-				chunk.VerificationMethod = v.Method
+			cursorAt := func(offset, start int) string {
+				return s.sign(retrievalCursor{Set: setDigest, Query: query, Auth: snap.AuthEpoch, Knowledge: snap.KnowledgeEpoch, Deletion: snap.DeletionEpoch, Head: snap.TaskHead, Offset: offset, Start: start})
 			}
-			trial := result
-			trial.Chunks = append(slices.Clone(result.Chunks), chunk)
-			trial.NoResults = false
-			trial.Truncated = baseTruncated || i+1 < len(claims)
-			// Reserve the actual signed next cursor in every trial, including escaping.
-			if i+1 < len(claims) {
-				trial.Truncated = true
-				trial.TruncationReason = "wire_budget"
-				trial.Action = "Use the continuation with identical parameters; otherwise narrow the query or use a larger supported budget."
-				trial.Continuation = s.sign(retrievalCursor{Set: setDigest, Query: query, Auth: snap.AuthEpoch, Knowledge: snap.KnowledgeEpoch, Deletion: snap.DeletionEpoch, Head: snap.TaskHead, Offset: i + 1})
-			} else {
-				trial.Continuation = ""
-				trial.TruncationReason = baseReason
-				trial.Action = baseAction
+			trialWith := func(start, end int) (domain.RetrievalResult, bool) {
+				chunk := domain.EvidenceChunk{RecordID: c.ClaimID, Revision: c.Revision, Text: c.Text[start:end], ClaimStatus: c.Status, OriginTrust: trust, Evidence: c.Evidence, Warnings: warnings, Applicability: targetApplicability(c.Applicability)}
+				if start != 0 || end != len(c.Text) {
+					chunk.Passage = &domain.Passage{StartByte: int64(start), EndByte: int64(end), SourceBytes: int64(len(c.Text))}
+					chunk.Warnings = append(slices.Clone(warnings), "claim_excerpt")
+				}
+				if v := c.Verification; v != nil && c.Status != domain.ClaimCandidate {
+					outcome := v.Outcome
+					chunk.VerificationOutcome = &outcome
+					chunk.VerificationMethod = v.Method
+				}
+				trial := result
+				trial.Chunks = append(slices.Clone(result.Chunks), chunk)
+				trial.NoResults = false
+				trial.Truncated = baseTruncated || i+1 < len(claims)
+				// Reserve the actual signed next cursor in every trial, including escaping.
+				switch {
+				case page && end < len(c.Text):
+					trial.Truncated = true
+					trial.TruncationReason = "wire_budget"
+					trial.Action = "This claim's text continues: use the continuation with identical parameters to read the next part."
+					trial.Continuation = cursorAt(i, end)
+				case i+1 < len(claims):
+					trial.Truncated = true
+					trial.TruncationReason = "wire_budget"
+					trial.Action = "Use the continuation with identical parameters; otherwise narrow the query or use a larger supported budget."
+					trial.Continuation = cursorAt(i+1, 0)
+				default:
+					trial.Continuation = ""
+					trial.TruncationReason = baseReason
+					trial.Action = baseAction
+				}
+				wire, _ := domain.RetrievalWire(trial)
+				return trial, len(wire)+1 <= r.BudgetBytes
 			}
-			wire, _ := domain.RetrievalWire(trial)
-			if len(wire)+1 > r.BudgetBytes {
+			trial, fits := trialWith(start, end)
+			// A claim alone on its page shrinks to fit rather than fail: the
+			// largest prefix of its span that fits, down to a minimum excerpt.
+			if !fits && len(result.Chunks) == 0 && result.TaskCheckpoint == nil && end-start > domain.MinExcerptBytes {
+				lo, hi := start+domain.MinExcerptBytes, end-1
+				best := -1
+				for lo <= hi {
+					mid := lo + (hi-lo)/2
+					s0, e0 := domain.RuneSpan(c.Text, start, mid)
+					if t, ok := trialWith(s0, e0); ok {
+						trial, best, lo = t, e0, mid+1
+					} else {
+						hi = mid - 1
+					}
+				}
+				if best >= 0 {
+					fits, end = true, best
+				}
+			}
+			if !fits {
 				if len(result.Chunks) == 0 && result.TaskCheckpoint == nil {
 					return domain.ErrBudget
 				}
 				result.Truncated = true
 				result.TruncationReason = "wire_budget"
 				result.Action = "Use the continuation with identical parameters; otherwise narrow the query or use a larger supported budget."
-				result.Continuation = s.sign(retrievalCursor{Set: setDigest, Query: query, Auth: snap.AuthEpoch, Knowledge: snap.KnowledgeEpoch, Deletion: snap.DeletionEpoch, Head: snap.TaskHead, Offset: i})
+				resume := 0
+				if page {
+					resume = start
+				}
+				result.Continuation = cursorAt(i, resume)
 				// Task state that fits alone is never lost to its own cursor.
 				if wire, _ := domain.RetrievalWire(result); len(wire)+1 > r.BudgetBytes {
 					result.Continuation = ""
@@ -338,6 +404,9 @@ func (s *RetrievalService) Retrieve(ctx context.Context, p domain.Principal, inp
 				break
 			}
 			result = trial
+			if page && end < len(c.Text) {
+				break
+			}
 		}
 		result.NoResults = len(result.Chunks) == 0 && result.TaskCheckpoint == nil && !result.TaskStateOmitted
 		if result.NoResults && unavailable {
