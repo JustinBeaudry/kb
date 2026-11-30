@@ -89,3 +89,39 @@ func TestSectionsFollowCommonMarkFencesAndIndentedHeadings(t *testing.T) {
 	}
 	assert.Equal(t, []string{"intro", "   ## Indented", "# Real"}, starts)
 }
+
+func TestClaimExcerptPrefersBodyOverFrontMatter(t *testing.T) {
+	front := "---\ntitle: Batting Cleanup\naliases:\n  - Toledo Cleanup\n---\n\n"
+	body := "# Batting Cleanup\n\nA civic app for Toledo neighborhoods.\n" + strings.Repeat("More detail. ", 40) + "\n"
+	text := front + body + "## Later\n\n" + strings.Repeat("Unrelated text. ", 40) + "\n"
+	start, end := ClaimExcerpt(text, "Toledo", QueryTerms("Toledo"), 256)
+	if start != len(front) || !strings.Contains(text[start:end], "Toledo neighborhoods") {
+		t.Fatalf("excerpt %d-%d = %q, want the body section", start, end, text[start:end])
+	}
+}
+
+func TestClaimExcerptShowsFrontMatterWhenOnlyItMatches(t *testing.T) {
+	front := "---\ntitle: Batting Cleanup\naliases:\n  - Toledo Cleanup\n---\n"
+	text := front + "# Batting Cleanup\n\n" + strings.Repeat("A civic app. ", 60) + "\n"
+	start, end := ClaimExcerpt(text, "Toledo", QueryTerms("Toledo"), 256)
+	if start != 0 || end != len(front) {
+		t.Fatalf("excerpt %d-%d = %q, want the front matter", start, end, text[start:end])
+	}
+}
+
+func TestFrontMatterEnd(t *testing.T) {
+	for _, c := range []struct {
+		text string
+		want int
+	}{
+		{"---\na: 1\n---\nbody", 13},
+		{"---\r\na: 1\r\n...\r\nbody", 16},
+		{"---\na: 1\nno close", 0},
+		{"# Title\n---\n", 0},
+		{"", 0},
+	} {
+		if got := frontMatterEnd(c.text); got != c.want {
+			t.Errorf("frontMatterEnd(%q) = %d, want %d", c.text, got, c.want)
+		}
+	}
+}

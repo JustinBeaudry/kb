@@ -145,21 +145,49 @@ export class HTTPMemoryGateway implements MemoryGateway {
 /** F4/F5 transfer client. Evidence staging uses a collector credential
  * (artifacts:write) and candidates/policy/export use an agent credential; the
  * two are never interchanged. Generated wire types stay inside this file. */
+/** How many times one transfer request is sent when kb asks the client to
+ * wait: an import runs faster than one credential's request rate, and each
+ * refusal arrives before kb does any work. */
+export const TRANSFER_ATTEMPTS = 8;
+const MAX_RETRY_WAIT_MS = 30_000;
+
+/** The wait kb asked for before a retry, or undefined when the response is not
+ * a refusal that is safe to resend. 429 comes from the per-credential rate
+ * guard and 503 with Retry-After from maintenance admission, both of which
+ * refuse before the request is handled; any other failure may have committed. */
+export function retryWaitMs(response: Response, attempt: number): number | undefined {
+  const header = response.headers.get("Retry-After");
+  if (response.status !== 429 && !(response.status === 503 && header !== null)) return undefined;
+  const seconds = header !== null && /^\d{1,6}$/.test(header.trim()) ? Number(header.trim()) : undefined;
+  const backoff = Math.min(1000 * 2 ** attempt, MAX_RETRY_WAIT_MS);
+  return Math.min(Math.max(seconds !== undefined ? seconds * 1000 : 0, backoff), MAX_RETRY_WAIT_MS);
+}
+
+const realWait = (ms: number) => new Promise<void>((resolve) => setTimeout(resolve, ms));
+
 export class HTTPTransferGateway implements TransferGateway {
   private readonly origin: string;
-  constructor(origin: string, private readonly agentToken: string, private readonly evidenceToken: string | undefined, private readonly send: typeof fetch = fetch) {
+  constructor(origin: string, private readonly agentToken: string, private readonly evidenceToken: string | undefined, private readonly send: typeof fetch = fetch, private readonly wait: (ms: number) => Promise<void> = realWait) {
     const normalized = canonicalOrigin(origin);
     if (!normalized || !validBearer(agentToken) || (evidenceToken !== undefined && !validBearer(evidenceToken))) throw Error("invalid configuration");
     this.origin = normalized;
   }
   private async call(token: string, method: "GET" | "POST", path: string, body: unknown, success: number, limit: number): Promise<Result<Record<string, unknown>, GatewayError>> {
     try {
-      const response = await this.send(this.origin + path, {
-        method,
-        headers: { Authorization: `Bearer ${token}`, "Content-Type": "application/json", "X-Request-Id": randomUUID() },
-        body: body === undefined ? undefined : JSON.stringify(body),
-        redirect: "error", signal: AbortSignal.timeout(30_000),
-      });
+      const payload = body === undefined ? undefined : JSON.stringify(body);
+      let response: Response;
+      for (let attempt = 0; ; attempt++) {
+        response = await this.send(this.origin + path, {
+          method,
+          headers: { Authorization: `Bearer ${token}`, "Content-Type": "application/json", "X-Request-Id": randomUUID() },
+          body: payload,
+          redirect: "error", signal: AbortSignal.timeout(30_000),
+        });
+        const wait = attempt + 1 < TRANSFER_ATTEMPTS ? retryWaitMs(response, attempt) : undefined;
+        if (wait === undefined) break;
+        await response.body?.cancel().catch(() => undefined);
+        await this.wait(wait);
+      }
       if (response.status === success) {
         const value = await readJSON(response, limit);
         return value && typeof value === "object" && !Array.isArray(value) && "schema_version" in value && value.schema_version === "3" ? { ok: true, value: { ...value } } : fail("unavailable");

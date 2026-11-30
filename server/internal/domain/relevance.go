@@ -87,16 +87,29 @@ func RelevanceThreshold(n int) int {
 
 // ClaimExcerpt picks the byte span of text a search result shows: the markdown
 // heading section that best matches the query (the first on a tie), cut to at
-// most limit bytes on whole UTF-8 runes. A section longer than limit starts
-// at the line of its first match when the match would otherwise be cut off.
+// most limit bytes on whole UTF-8 runes. A note's YAML front matter is ranked
+// apart from its body and shown only when it matches better than every body
+// section, as when only an alias or tag names the query. A section longer
+// than limit starts at the line of its first match when the match would
+// otherwise be cut off.
 func ClaimExcerpt(text, query string, terms []string, limit int) (int, int) {
 	if len(text) <= limit {
 		return 0, len(text)
 	}
+	front := frontMatterEnd(text)
 	bestStart, bestEnd, bestScore := 0, len(text), -1
-	for _, s := range sections(text) {
+	for _, s := range sections(text[front:]) {
+		s = [2]int{s[0] + front, s[1] + front}
+		if strings.TrimSpace(text[s[0]:s[1]]) == "" {
+			continue
+		}
 		if score := Relevance(text[s[0]:s[1]], query, terms); score > bestScore {
 			bestStart, bestEnd, bestScore = s[0], s[1], score
+		}
+	}
+	if front > 0 {
+		if score := Relevance(text[:front], query, terms); score > bestScore {
+			bestStart, bestEnd = 0, front
 		}
 	}
 	start := bestStart
@@ -108,6 +121,27 @@ func ClaimExcerpt(text, query string, terms []string, limit int) (int, int) {
 	}
 	end := min(bestEnd, start+limit)
 	return RuneSpan(text, start, end)
+}
+
+// frontMatterEnd is the byte offset just past a YAML front matter block that
+// opens text ("---" alone on the first line, closed by "---" or "..." alone on
+// a later line), or 0 when text has none.
+func frontMatterEnd(text string) int {
+	first := strings.IndexByte(text, '\n')
+	if first < 0 || strings.TrimRight(text[:first], "\r") != "---" {
+		return 0
+	}
+	for at := first + 1; at < len(text); {
+		lineEnd := len(text)
+		if next := strings.IndexByte(text[at:], '\n'); next >= 0 {
+			lineEnd = at + next + 1
+		}
+		if line := strings.TrimRight(text[at:lineEnd], "\r\n"); line == "---" || line == "..." {
+			return lineEnd
+		}
+		at = lineEnd
+	}
+	return 0
 }
 
 // sections splits markdown text at ATX headings ("# Title" through "######",
