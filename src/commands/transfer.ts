@@ -1,5 +1,5 @@
 import { defineCommand } from "citty";
-import { existsSync, readFileSync, writeFileSync } from "node:fs";
+import { closeSync, openSync, readFileSync, unlinkSync, writeFileSync } from "node:fs";
 import type { CredentialStore } from "../capture/types";
 import { HTTPTransferGateway } from "../gateways/memory.gateway";
 import { RemoteCredentials } from "../gateways/remote-credentials";
@@ -162,11 +162,26 @@ export function createTransferCommand(dependencies: TransferDependencies = { cre
         const service = new TransferService(gateway, (p) => FileVaultRepository.open(p), (d) => new FileBundleWriter(d));
         if (action === "preview") {
           if (!args.vault || !args.project || !args.task || !args.select || !args.manifest) return report("invalid_input");
-          if (existsSync(args.manifest)) return report("output_exists");
-          const result = await service.preview({ vaultPath: args.vault, scope: { project_id: args.project, task_id: args.task, ...(args.session ? { session_id: args.session } : {}) }, fileIds: args.select === "all" ? "all" : args.select.split(","), includeRaw: !!args["include-raw"], includeSessions: !!args["include-sessions"] });
-          if (!result.ok) return report(result.error.code);
-          writeFileSync(args.manifest, JSON.stringify(result.value, null, 2) + "\n", { flag: "wx", mode: 0o600 });
-          return emit({ approval_digest: result.value.digest, items: result.value.items.map((i) => ({ file_id: i.file_id, kind: i.kind, digest: i.digest, bytes: i.bytes })), omissions: result.value.omissions });
+          // Claim the manifest path before reading the vault or calling the server, so a
+          // second preview to the same path stops with a clear error instead of doing the work.
+          let fd: number;
+          try {
+            fd = openSync(args.manifest, "wx", 0o600);
+          } catch (error) {
+            if ((error as NodeJS.ErrnoException).code === "EEXIST") return report("output_exists");
+            throw error;
+          }
+          let written = false;
+          try {
+            const result = await service.preview({ vaultPath: args.vault, scope: { project_id: args.project, task_id: args.task, ...(args.session ? { session_id: args.session } : {}) }, fileIds: args.select === "all" ? "all" : args.select.split(","), includeRaw: !!args["include-raw"], includeSessions: !!args["include-sessions"] });
+            if (!result.ok) return report(result.error.code);
+            writeFileSync(fd, JSON.stringify(result.value, null, 2) + "\n");
+            written = true;
+            return emit({ approval_digest: result.value.digest, items: result.value.items.map((i) => ({ file_id: i.file_id, kind: i.kind, digest: i.digest, bytes: i.bytes })), omissions: result.value.omissions });
+          } finally {
+            closeSync(fd);
+            if (!written) unlinkSync(args.manifest);
+          }
         }
         if (action === "apply") {
           if (!args.manifest || !args.approve) return report("invalid_input");
