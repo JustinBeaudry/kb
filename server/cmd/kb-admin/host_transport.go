@@ -65,6 +65,7 @@ func completedAdminCode(err error) string {
 		code string
 	}{
 		{domain.ErrConflict, "conflict"}, {domain.ErrStale, "stale"}, {domain.ErrInvalidInput, "invalid_input"},
+		{domain.ErrJournalMissing, "journal_missing"}, {domain.ErrPolicyMissing, "policy_missing"},
 		{domain.ErrUnavailable, "unavailable"}, {domain.ErrForbidden, "forbidden"}, {domain.ErrUnauthorized, "unauthorized"}, {domain.ErrIncomplete, "incomplete"}, {domain.ErrDeleted, "deleted"},
 	} {
 		if errors.Is(err, item.err) {

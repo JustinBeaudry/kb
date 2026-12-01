@@ -383,8 +383,11 @@ func (r *LifecycleRepository) Policy(ctx context.Context, tx domain.Tx, project 
 	if err != nil {
 		return domain.Policy{}, err
 	}
-	if len(rows) != 1 {
+	if len(rows) == 0 {
 		return domain.Policy{}, domain.ErrForbidden
+	}
+	if len(rows) != 1 {
+		return domain.Policy{}, domain.ErrUnavailable
 	}
 	var p domain.Policy
 	if decodeCapture(rows[0], 0, &p) != nil {

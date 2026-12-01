@@ -178,6 +178,10 @@ func safeError(err error) string {
 		prefix = command.command + ": "
 	}
 	switch {
+	case errors.Is(err, domain.ErrJournalMissing):
+		return prefix + "journal_missing"
+	case errors.Is(err, domain.ErrPolicyMissing):
+		return prefix + "policy_missing"
 	case errors.Is(err, domain.ErrMaintenance):
 		return prefix + "maintenance: admission refused; retry after the current maintenance operation completes"
 	case errors.Is(err, domain.ErrStale):

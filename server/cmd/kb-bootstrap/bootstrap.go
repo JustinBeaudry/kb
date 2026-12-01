@@ -17,6 +17,7 @@ import (
 	"time"
 
 	"github.com/JustinBeaudry/kb/server/internal/domain"
+	"github.com/JustinBeaudry/kb/server/internal/service"
 	"golang.org/x/sys/unix"
 )
 
@@ -122,12 +123,20 @@ func bootstrap(ctx context.Context, cfg config, run hostCommand) error {
 		case "owner-confirmed":
 			if _, err := hostCall(ctx, run, "journal-check", nil, nil, nil); err == nil {
 				return errors.New("a journal already exists; bootstrap requires independent empty storage")
+			} else if !errors.Is(err, domain.ErrJournalMissing) {
+				return errors.New("could not confirm that the initial journal is absent")
 			}
 			if err := runMutation(ctx, run, "journal-init", nil, nil, "", "owner-confirmed", "journal-pending", advance); err != nil {
 				return err
 			}
 		case "journal-pending":
 			if err := confirmJournal(ctx, cfg.journalNamespace, true, run); err != nil {
+				if errors.Is(err, domain.ErrJournalMissing) {
+					if err := advance("owner-confirmed"); err != nil {
+						return err
+					}
+					continue
+				}
 				return err
 			}
 			if err := advance("journal-confirmed"); err != nil {
@@ -144,6 +153,12 @@ func bootstrap(ctx context.Context, cfg config, run hostCommand) error {
 				return err
 			}
 			if err := confirmPolicy(ctx, cfg.project, input.Policy, run); err != nil {
+				if receipt.Phase == "policy-pending" && errors.Is(err, domain.ErrPolicyMissing) {
+					if err := advance("journal-confirmed"); err != nil {
+						return err
+					}
+					continue
+				}
 				return err
 			}
 			if receipt.Phase == "ready" {
@@ -177,7 +192,7 @@ func readPolicy(raw []byte, project string) (policyInput, error) {
 	decoder := json.NewDecoder(bytes.NewReader(raw))
 	decoder.DisallowUnknownFields()
 	if decoder.Decode(&input) != nil || decoder.Decode(new(any)) != io.EOF ||
-		input.ProjectID != project || input.ExpectedRevision != "" || domain.ValidateIDs(input.Policy.Revision) != nil {
+		input.ProjectID != project || input.ExpectedRevision != "" || !service.ValidPolicy(input.Policy) {
 		return policyInput{}, errors.New("bootstrap requires a valid initial policy for the configured project")
 	}
 	if input.Policy.RawHistoryRetention == 0 {
@@ -206,6 +221,10 @@ func runMutation(ctx context.Context, run hostCommand, op string, args []string,
 			var err error
 			file, err = os.OpenFile(sink, os.O_WRONLY|os.O_CREATE|os.O_EXCL|unix.O_NOFOLLOW, 0600)
 			if err != nil {
+				return "", "", err
+			}
+			if err := syncDir(filepath.Dir(sink)); err != nil {
+				_ = file.Close()
 				return "", "", err
 			}
 		}
@@ -261,6 +280,9 @@ func credentialPresent(path string) bool {
 
 func confirmJournal(ctx context.Context, namespace string, initial bool, run hostCommand) error {
 	out, err := hostCall(ctx, run, "journal-check", nil, nil, nil)
+	if errors.Is(err, domain.ErrJournalMissing) {
+		return err
+	}
 	var barrier domain.JournalBarrier
 	if err != nil || json.Unmarshal([]byte(out), &barrier) != nil || barrier.Namespace != namespace || barrier.Digest == "" || (initial && barrier.Sequence != 0) {
 		return errors.New("journal outcome unconfirmed; inspect the independent journal before retrying")
@@ -274,6 +296,9 @@ func confirmPolicy(ctx context.Context, project string, expected domain.Policy, 
 		return err
 	}
 	out, err := hostCall(ctx, run, "policy", nil, query, nil)
+	if errors.Is(err, domain.ErrPolicyMissing) {
+		return err
+	}
 	var actual domain.Policy
 	if err != nil || json.Unmarshal([]byte(out), &actual) != nil || !reflect.DeepEqual(actual, expected) {
 		return errors.New("policy outcome unconfirmed or different; inspect the project policy before retrying")
@@ -283,6 +308,9 @@ func confirmPolicy(ctx context.Context, project string, expected domain.Policy, 
 
 func hostCall(ctx context.Context, run hostCommand, op string, args []string, input []byte, credential *os.File) (string, error) {
 	for {
+		if ctx.Err() != nil {
+			return "", fmt.Errorf("%s: timed out waiting for available graph host", op)
+		}
 		statusCtx, cancel := context.WithTimeout(ctx, 10*time.Second)
 		out, _, err := run(statusCtx, "status", nil, nil, nil)
 		cancel()
@@ -293,6 +321,18 @@ func hostCall(ctx context.Context, run hostCommand, op string, args []string, in
 			cancel()
 			if err == nil {
 				return out, nil
+			}
+			if !timedOut && out == "" {
+				switch strings.TrimSuffix(stderr, "\n") {
+				case "journal-check: journal_missing":
+					if op == "journal-check" {
+						return "", domain.ErrJournalMissing
+					}
+				case "policy: policy_missing":
+					if op == "policy" {
+						return "", domain.ErrPolicyMissing
+					}
+				}
 			}
 			if timedOut || out != "" || !isAdmissionRefusal(op, stderr) {
 				return "", fmt.Errorf("%s failed or its outcome is unknown; bootstrap state was preserved", op)
@@ -357,7 +397,11 @@ func writeCheckpoint(root, path string, state checkpoint) error {
 	if err := os.Rename(tmp.Name(), path); err != nil {
 		return err
 	}
-	dir, err := os.Open(root)
+	return syncDir(root)
+}
+
+func syncDir(path string) error {
+	dir, err := os.Open(path)
 	if err != nil {
 		return err
 	}

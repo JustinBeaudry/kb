@@ -29,14 +29,16 @@ func testConfig(t *testing.T) config {
 }
 
 type fakeHost struct {
-	mutations  []string
-	journal    bool
-	policy     bool
-	setupError error
-	journalErr error
-	ownerID    string
-	ownerKey   string
-	notReady   bool
+	mutations         []string
+	journal           bool
+	policy            bool
+	setupError        error
+	journalErr        error
+	policyErr         error
+	journalNotWritten bool
+	ownerID           string
+	ownerKey          string
+	notReady          bool
 }
 
 func (h *fakeHost) run(_ context.Context, op string, args []string, _ []byte, credential *os.File) (string, string, error) {
@@ -59,20 +61,23 @@ func (h *fakeHost) run(_ context.Context, op string, args []string, _ []byte, cr
 		return "", "", err
 	case "journal-init":
 		h.mutations = append(h.mutations, op)
-		h.journal = true
+		h.journal = !h.journalNotWritten
 		return "", "", h.journalErr
 	case "journal-check":
 		if !h.journal {
-			return "", "", errors.New("journal missing")
+			return "", "journal-check: journal_missing\n", errors.New("journal missing")
 		}
 		return `{"Namespace":"test","Sequence":0,"Digest":"head"}`, "", nil
 	case "policy":
 		if !h.policy {
-			return "{}", "", nil
+			return "", "policy: policy_missing\n", errors.New("policy missing")
 		}
 		return fixturePolicyResult, "", nil
 	case "policy-update":
 		h.mutations = append(h.mutations, op)
+		if h.policyErr != nil {
+			return "", "", h.policyErr
+		}
 		h.policy = true
 		return fixturePolicyResult, "", nil
 	default:
@@ -106,6 +111,26 @@ func TestBootstrapRefusesReusedJournalBeforeInitialization(t *testing.T) {
 	host := &fakeHost{journal: true}
 	require.ErrorContains(t, bootstrap(t.Context(), cfg, host.run), "already exists")
 	require.Equal(t, []string{"setup"}, host.mutations)
+}
+
+func TestBootstrapResumesOnlyReadBackAbsentMutations(t *testing.T) {
+	cfg := testConfig(t)
+	host := &fakeHost{journalErr: errors.New("lost result"), journalNotWritten: true}
+	require.ErrorContains(t, bootstrap(t.Context(), cfg, host.run), "journal")
+	host.journalErr, host.journalNotWritten = nil, false
+	host.policyErr = errors.New("lost result")
+	require.ErrorContains(t, bootstrap(t.Context(), cfg, host.run), "policy")
+	host.policyErr = nil
+	require.NoError(t, bootstrap(t.Context(), cfg, host.run))
+	require.Equal(t, []string{"setup", "journal-init", "journal-init", "policy-update", "policy-update"}, host.mutations)
+}
+
+func TestBootstrapRejectsInvalidPolicyBeforeMutations(t *testing.T) {
+	cfg := testConfig(t)
+	cfg.policy = []byte(`{"ProjectID":"sample","Policy":{"Revision":"initial","SpoolLimitBytes":-1}}`)
+	host := &fakeHost{}
+	require.ErrorContains(t, bootstrap(t.Context(), cfg, host.run), "policy")
+	require.Empty(t, host.mutations)
 }
 
 func TestBootstrapRerunDoesNotRepeatMutations(t *testing.T) {

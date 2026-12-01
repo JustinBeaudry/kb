@@ -357,6 +357,10 @@ func hostErrorCode(err error) string {
 		return "incomplete"
 	case errors.Is(err, domain.ErrDeleted):
 		return "deleted"
+	case errors.Is(err, domain.ErrJournalMissing):
+		return "journal_missing"
+	case errors.Is(err, domain.ErrPolicyMissing):
+		return "policy_missing"
 	case errors.Is(err, domain.ErrForbidden):
 		return "forbidden"
 	case errors.Is(err, domain.ErrInvalidInput):

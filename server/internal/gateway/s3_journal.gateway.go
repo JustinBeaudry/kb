@@ -260,6 +260,10 @@ func validateJournalRecord(r domain.JournalRecord) error {
 func (g *S3DeletionJournal) get(ctx context.Context, key string) ([]byte, string, error) {
 	out, err := g.client.GetObject(ctx, &s3.GetObjectInput{Bucket: aws.String(g.bucket), Key: aws.String(key)})
 	if err != nil {
+		var api smithy.APIError
+		if key == g.headKey() && errors.As(err, &api) && (api.ErrorCode() == "NoSuchKey" || api.ErrorCode() == "NotFound") {
+			return nil, "", domain.ErrJournalMissing
+		}
 		return nil, "", domain.ErrUnavailable
 	}
 	defer func() { _ = out.Body.Close() }()
@@ -332,14 +336,11 @@ func (g *S3DeletionJournal) Initialize(ctx context.Context) (domain.JournalBarri
 	if err := g.qualify(ctx); err != nil {
 		return domain.JournalBarrier{}, err
 	}
-	existing, err := g.client.GetObject(ctx, &s3.GetObjectInput{Bucket: aws.String(g.bucket), Key: aws.String(g.headKey())})
-	if err == nil {
-		_ = existing.Body.Close()
-		return domain.JournalBarrier{}, domain.ErrConflict
-	}
-	var api smithy.APIError
-	if !errors.As(err, &api) || (api.ErrorCode() != "NoSuchKey" && api.ErrorCode() != "NotFound") {
-		return domain.JournalBarrier{}, domain.ErrUnavailable
+	if _, _, err := g.get(ctx, g.headKey()); !errors.Is(err, domain.ErrJournalMissing) {
+		if err == nil {
+			err = domain.ErrConflict
+		}
+		return domain.JournalBarrier{}, err
 	}
 	raw, err := g.seal(journalBody{Kind: "manifest"})
 	if err != nil {

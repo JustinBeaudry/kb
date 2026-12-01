@@ -286,7 +286,7 @@ func (w *boundedHostOutput) Write(p []byte) (int, error) {
 }
 func safeHostCompletion(code string) bool {
 	switch code {
-	case "ok", "conflict", "stale", "invalid_input", "forbidden", "unauthorized", "incomplete", "deleted", "unavailable":
+	case "ok", "conflict", "stale", "invalid_input", "forbidden", "unauthorized", "incomplete", "deleted", "unavailable", "journal_missing", "policy_missing":
 		return true
 	}
 	return false
@@ -305,6 +305,10 @@ func hostCompletionError(code string) error {
 		return domain.ErrForbidden
 	case "unauthorized":
 		return domain.ErrUnauthorized
+	case "journal_missing":
+		return domain.ErrJournalMissing
+	case "policy_missing":
+		return domain.ErrPolicyMissing
 	case "unavailable":
 		return domain.ErrUnavailable
 	case "incomplete":

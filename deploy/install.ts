@@ -109,12 +109,37 @@ export function statusAllowsProject(status: unknown, project: string): boolean {
 
 async function run(command: string[], stage: string, stdin?: Uint8Array, capture = false): Promise<string> {
   const result = Bun.spawn(command, {
-    stdin: stdin ?? "ignore", stdout: capture ? "pipe" : "ignore", stderr: "ignore",
+    stdin: stdin ?? "ignore", stdout: capture ? "pipe" : "ignore",
+    stderr: stage === "Graph bootstrap" ? "pipe" : "ignore",
     timeout: 16 * 60 * 1000,
   });
-  const output = result.stdout ? await new Response(result.stdout).text() : "";
-  if (await result.exited !== 0) throw new InstallError(`${stage} failed or its outcome is unknown`);
+  const [output, stderr, code] = await Promise.all([
+    result.stdout ? new Response(result.stdout).text() : "",
+    result.stderr ? new Response(result.stderr).text() : "",
+    result.exited,
+  ]);
+  if (code !== 0) {
+    const safeHint = bootstrapHint(stderr);
+    throw new InstallError(safeHint ? `${stage}: ${safeHint}` : `${stage} failed or its outcome is unknown`);
+  }
   return output.trim();
+}
+
+function bootstrapHint(stderr: string): string {
+  const known = new Set([
+    "setup outcome unknown; inspect the owner and protected credential before retrying",
+    "persisted owner differs from the configured bootstrap owner",
+    "a journal already exists; bootstrap requires independent empty storage",
+    "journal initialization reported existing storage; inspect the journal before retrying",
+    "journal outcome unconfirmed; inspect the independent journal before retrying",
+    "could not confirm that the initial journal is absent",
+    "policy outcome unconfirmed or different; inspect the project policy before retrying",
+  ]);
+  for (const operation of ["setup", "owner-status", "journal-init", "policy-update"]) {
+    known.add(`${operation}: timed out waiting for available graph host`);
+    known.add(`${operation} failed or its outcome is unknown; bootstrap state was preserved`);
+  }
+  return stderr.split("\n").map((line) => line.trim()).find((line) => known.has(line)) ?? "";
 }
 
 export function composeGraphVolume(detail: unknown, project: string): string {

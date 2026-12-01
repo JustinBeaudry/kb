@@ -196,11 +196,11 @@ func TestLifecycleManifestRejectsUnsafeJournalIdentityBeforeExclusion(t *testing
 }
 func TestLifecyclePolicyValidation(t *testing.T) {
 	p := domain.Policy{Revision: "revision", SpoolLimitBytes: 1024}
-	require.True(t, validPolicy(p))
+	require.True(t, ValidPolicy(p))
 	for _, mutate := range []func(*domain.Policy){func(p *domain.Policy) { p.Revision = "" }, func(p *domain.Policy) { p.SpoolLimitBytes = -1 }, func(p *domain.Policy) { p.RawHistoryRetention = -1 }, func(p *domain.Policy) { p.ExcludedPaths = []string{"../outside"} }, func(p *domain.Policy) { p.ExcludedPaths = []string{""} }, func(p *domain.Policy) { p.ExcludedFields = []string{""} }, func(p *domain.Policy) { p.AllowedModelRoutes = make([]string, 101) }} {
 		bad := p
 		mutate(&bad)
-		assert.False(t, validPolicy(bad))
+		assert.False(t, ValidPolicy(bad))
 	}
 	repo := newLifecycleFake()
 	s := NewLifecycleService(&identityFixture{}, repo, repo, repo, repo, &journalFake{}, time.Now)

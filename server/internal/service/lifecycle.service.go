@@ -544,11 +544,16 @@ func (s *LifecycleService) PolicyHost(ctx context.Context, project string) (doma
 		}
 		var err error
 		p, err = s.repo.Policy(ctx, tx, project)
+		if err == domain.ErrForbidden {
+			return domain.ErrPolicyMissing
+		}
 		return err
 	})
 	return p, err
 }
-func validPolicy(p domain.Policy) bool {
+
+// ValidPolicy reports whether the host can accept this initial or updated policy.
+func ValidPolicy(p domain.Policy) bool {
 	if domain.ValidateIDs(p.Revision) != nil || p.SpoolLimitBytes < 0 || p.SpoolLimitBytes > 1<<40 || len(p.ExcludedPaths) > 100 || len(p.ExcludedFields) > 100 || len(p.AllowedModelRoutes) > 100 {
 		return false
 	}
@@ -603,7 +608,7 @@ func (s *LifecycleService) ShareCandidatesHost(ctx context.Context, project stri
 }
 
 func (s *LifecycleService) UpdatePolicyHost(ctx context.Context, project, expected string, p domain.Policy) (domain.Policy, error) {
-	if domain.ValidateIDs(project) != nil || (expected != "" && domain.ValidateIDs(expected) != nil) || !validPolicy(p) || expected == p.Revision {
+	if domain.ValidateIDs(project) != nil || (expected != "" && domain.ValidateIDs(expected) != nil) || !ValidPolicy(p) || expected == p.Revision {
 		return domain.Policy{}, domain.ErrInvalidInput
 	}
 	if p.RawHistoryRetention == 0 {
