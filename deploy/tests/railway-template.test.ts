@@ -57,9 +57,9 @@ test("the clone command fills absent public defaults without passing secrets on 
       } },
     },
   };
-  expect(templateDeployArgs("test-code", input, images)).toEqual([
-    "railway", "deploy", "--template", "test-code", "--variable", "graph.PORT=8091",
+  expect(templateDeployArgs("test_code", input, images)).toEqual([
+    "railway", "deploy", "--template", "test_code", "--variable", "graph.PORT=8091",
   ]);
   input.services.graph.variables.KB_GRAPH_SECRET_CONTENTS.defaultValue = "";
-  expect(() => templateDeployArgs("test-code", input, images)).toThrow("requires protected configuration");
+  expect(() => templateDeployArgs("test_code", input, images)).toThrow("requires protected configuration");
 });

@@ -96,7 +96,7 @@ function isRecord(value: unknown): value is Record<string, unknown> {
 }
 
 export function templateDeployArgs(code: string, config: unknown, images: Record<ServiceName, string>): string[] {
-  if (!/^[A-Za-z0-9-]+$/.test(code) || !isRecord(config) || !isRecord(config.services)) {
+  if (!/^[A-Za-z0-9_-]+$/.test(code) || !isRecord(config) || !isRecord(config.services)) {
     throw new Error("Expected a Railway template code and serialized service configuration");
   }
   const known = templateTopology(images);

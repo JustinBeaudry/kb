@@ -20,9 +20,9 @@
 
 ## 1. Automate protected bootstrap
 
-**Files** — New graph-host `deploy/bootstrap.sh` and `deploy/tests/bootstrap.test.ts`. Package the runner with `deploy/Dockerfile.graph`, reuse the fixture contract in `deploy/compose-smoke.sh`, and update `docs/runbooks/deployment.md`.
+**Files** — Graph-host Go command and tests in `server/cmd/kb-bootstrap/`. Package the runner with `deploy/Dockerfile.graph`, reuse the fixture contract in `deploy/compose-smoke.sh`, and update `docs/runbooks/deployment.md`.
 
-- [ ] Define the graph-host interface as `kb-bootstrap --installation-id ID --owner-id ID --owner-public-key HEX --kb-project ID --policy-file FILE --credential-file FILE`. Validate the installation ID against the selected graph host before mutation. Require an explicit apply action and report progress without credentials.
+- [ ] Define the graph-host interface as `kb-bootstrap --apply --installation-id ID --owner-id ID --owner-public-key HEX --kb-project ID --policy-file FILE`. The policy can also be read from stdin. Validate the installation ID against the selected graph host before mutation and place the credential in a protected file.
 - [ ] Test fresh setup, an existing owner or journal, a wrong target, a known admission refusal, a dropped SSH result, and a failed credential transfer. Require a nonzero exit for an unknown mutation outcome and preservation of any already issued credential.
 - [ ] Wait for supervisor/schema readiness, enroll the owner and first scoped client, initialize and check the journal, and apply the initial policy. Leave the scoped credential in the protected host file until the operator command verifies private transfer and authenticates to the chosen API origin.
 - [ ] On rerun, inspect durable state before any mutation. Skip only stages whose expected result can be confirmed. Stop on owner, journal or policy mismatch and report the exact stage that needs reconciliation.
@@ -35,7 +35,7 @@
 - [ ] Define `bun run deploy/install.ts plan|apply --target compose|railway --config FILE`. Plan prints the selected target, proposed resources, isolation boundaries, API origin and change summary without writing. Read secrets through protected files or provider secret storage.
 - [ ] Test repeated apply, a collision with an existing project, a missing storage role, and selection of an existing production resource. Require stable resource IDs after a successful rerun and fail closed on ambiguous resource creation.
 - [ ] Implement Compose on an existing Docker host using pinned API, worker and graph images, a private network, a fresh named graph volume, and dedicated S3-compatible storage. For a public install, document and verify TLS termination at the operator's chosen ingress. Keep the test fixture and its optional proxy out of this configuration.
-- [ ] Implement Railway using the same pinned images and equivalent isolated resources. Keep Railway-specific provisioning, service targeting and SSH transport inside the Railway path. Record resource IDs locally before running bootstrap.
+- [ ] Implement Railway through a pre-provisioned project or the Marketplace template using the same pinned images and equivalent isolated resources. Keep Railway-specific provisioning, service targeting and SSH transport inside the Railway path. Record resource IDs locally before running bootstrap.
 - [ ] Run common acceptance on both targets. Require authenticated readiness, successful rerun, private credential transfer, and no changes in a second plan. Confirm each isolated instance references none of the existing KB's resources. Exercise restore on Compose before treating its deployment path as production-ready.
 
 ## 3. Give reviewers a self-service login
@@ -50,7 +50,7 @@
 
 ## 4. Ship the Railway Marketplace template
 
-**Files** — New `deploy/railway/template.md` for marketplace copy and the reproducible service configuration. Extend `.github/workflows/release.yml` with release publication for the same three OCI images used by Compose. Add the marketplace deploy link to `README.md` after a real marketplace publication is verified.
+**Files** — `deploy/railway/template.md` for marketplace copy and `deploy/railway/provision.ts` for reproducible service configuration. Use `.github/workflows/deployment-images.yml` to publish the same three OCI images used by Compose. Add the marketplace deploy link to `README.md` after a real marketplace publication is verified.
 
 - [ ] Publish public, immutable releases of the API, worker and graph images. Verify access with an anonymous pull and pin the release digests in the template.
 - [ ] Define the template in a new, sanitized Railway reference project. Package the HTTPS API, private worker, private graph and its persistent `/data` volume. Use Railway-generated per-install service secrets and private service references. Use public images so operators can run the documented noninteractive graph bootstrap.
