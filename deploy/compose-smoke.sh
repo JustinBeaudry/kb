@@ -29,6 +29,7 @@ if not re.fullmatch(r'kbq-[0-9a-f]{12}',p): raise SystemExit('invalid fixture id
 print(p)
 PY
 )
+export KB_FIXTURE_INSTALLATION_ID="$project"
 compose() { docker compose --env-file "$directory/compose.env" -p "$project" -f "$repo/deploy/compose.test.yaml" "$@"; }
 compose_bounded() {
  compose_limit=$1
@@ -151,6 +152,17 @@ PYRETRY
  return 1
 }
 printf '%s\n' fixture_bootstrap_started
+host_credential=/data/kb/bootstrap-credential
+if [ "${KB_FIXTURE_SHARED_BOOTSTRAP:-0}" = 1 ]; then
+ host_credential=/data/kb/bootstrap/credential
+ run_shared_bootstrap() {
+  compose_bounded 900 exec -T graph /usr/local/bin/kb-runtime-entrypoint /usr/local/bin/kb-bootstrap \
+   --apply --installation-id "$project" --owner-id fixture-owner --owner-public-key "$public_key" \
+   --kb-project fixture-project < "$directory/policy.json"
+ }
+ run_shared_bootstrap
+ run_shared_bootstrap
+else
 # Append to the protected sink. A known pre-admission refusal can retry safely;
 # unknown/setup-delivery failures stop immediately without truncating its bytes.
 printf '%s\n' fixture_stage=host_setup
@@ -159,12 +171,13 @@ printf '%s\n' fixture_stage=host_journal_init
 run_host journal-init /dev/null compose_bounded 180 exec -T graph /usr/local/bin/kb-runtime-entrypoint /usr/local/bin/kb-admin journal-init
 printf '%s\n' fixture_stage=host_policy_update
 run_host policy-update "$directory/policy.json" compose_bounded 180 exec -T graph /usr/local/bin/kb-runtime-entrypoint /usr/local/bin/kb-admin policy-update
+fi
 # Docker cp transfers the protected credential without stdout. A private
 # directory prevents the temporary original UID file being exposed to others.
 printf '%s\n' fixture_stage=credential_transfer
-compose cp graph:/data/kb/bootstrap-credential "$directory/credential"
+compose cp "graph:$host_credential" "$directory/credential"
 chmod 600 "$directory/credential"
-compose exec -T graph /bin/sh -c 'rm -f /data/kb/bootstrap-credential'
+compose exec -T graph rm -f "$host_credential"
 ready=0
 printf '%s\n' fixture_stage=api_readiness
 for attempt in $(seq 1 120); do

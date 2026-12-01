@@ -14,6 +14,7 @@ services:
       KB_GRAPH_URI: bolt://127.0.0.1:7687
       KB_SUPERVISOR_CONTROL_LISTEN: '[::]:8091'
       KB_SUPERVISOR_ROOT: /data/kb
+      KB_INSTALLATION_ID: ${KB_FIXTURE_INSTALLATION_ID:-}
     volumes: [graph:/data]
     ports: ['127.0.0.1:${KB_FIXTURE_API_PORT}:8080', '127.0.0.1:${KB_FIXTURE_OBJECT_PORT}:8333', '127.0.0.1:${KB_FIXTURE_PROXY_PORT}:8335']
     stop_grace_period: 120s

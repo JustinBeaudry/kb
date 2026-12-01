@@ -4,6 +4,7 @@
 !deploy/
 !deploy/graph-volume-init.sh
 !deploy/runtime-entrypoint.sh
+!deploy/graph-entrypoint.sh
 server/**/.env*
 server/**/secrets/**
 server/**/testdata/**
