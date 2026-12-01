@@ -2,11 +2,13 @@ package main
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"os"
 	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/stretchr/testify/require"
 )
@@ -21,7 +23,8 @@ func testConfig(t *testing.T) config {
 	return config{
 		installationID: "installation", hostInstallationID: "installation",
 		ownerID: "owner", ownerKey: strings.Repeat("a", 64), project: "sample",
-		policy: []byte(fixturePolicy), root: root, credentialPath: filepath.Join(root, "credential"),
+		journalNamespace: "test",
+		policy:           []byte(fixturePolicy), root: root, credentialPath: filepath.Join(root, "credential"),
 	}
 }
 
@@ -31,14 +34,24 @@ type fakeHost struct {
 	policy     bool
 	setupError error
 	journalErr error
+	ownerID    string
+	ownerKey   string
+	notReady   bool
 }
 
-func (h *fakeHost) run(_ context.Context, op string, _ []string, _ []byte, credential *os.File) (string, string, error) {
+func (h *fakeHost) run(_ context.Context, op string, args []string, _ []byte, credential *os.File) (string, string, error) {
 	switch op {
 	case "status":
+		if h.notReady {
+			return "", "", errors.New("not ready")
+		}
 		return `{"Version":1,"Code":"ok","Status":{"HostReady":true,"Maintenance":{"phase":"bootstrap","active":0,"unknown":0}}}`, "", nil
+	case "owner-status":
+		out, err := json.Marshal(struct{ ID, PublicKey string }{h.ownerID, h.ownerKey})
+		return string(out), "", err
 	case "setup":
 		h.mutations = append(h.mutations, op)
+		h.ownerID, h.ownerKey = args[1], args[3]
 		if h.setupError != nil {
 			return "", "", h.setupError
 		}
@@ -65,6 +78,34 @@ func (h *fakeHost) run(_ context.Context, op string, _ []string, _ []byte, crede
 	default:
 		return "", "", errors.New("unexpected operation")
 	}
+}
+
+func TestBootstrapDoesNotStageSetupBeforeHostReadiness(t *testing.T) {
+	cfg := testConfig(t)
+	ctx, cancel := context.WithTimeout(t.Context(), 30*time.Millisecond)
+	t.Cleanup(cancel)
+	host := &fakeHost{notReady: true}
+	require.ErrorContains(t, bootstrap(ctx, cfg, host.run), "graph host")
+	require.NoFileExists(t, filepath.Join(cfg.root, "state.json"))
+	require.NoFileExists(t, cfg.credentialPath)
+	host.notReady = false
+	require.NoError(t, bootstrap(t.Context(), cfg, host.run))
+}
+
+func TestBootstrapRerunRefusesAnUnexpectedPersistedOwner(t *testing.T) {
+	cfg := testConfig(t)
+	host := &fakeHost{}
+	require.NoError(t, bootstrap(t.Context(), cfg, host.run))
+	host.ownerKey = strings.Repeat("c", 64)
+	require.ErrorContains(t, bootstrap(t.Context(), cfg, host.run), "owner")
+	require.Equal(t, []string{"setup", "journal-init", "policy-update"}, host.mutations)
+}
+
+func TestBootstrapRefusesReusedJournalBeforeInitialization(t *testing.T) {
+	cfg := testConfig(t)
+	host := &fakeHost{journal: true}
+	require.ErrorContains(t, bootstrap(t.Context(), cfg, host.run), "already exists")
+	require.Equal(t, []string{"setup"}, host.mutations)
 }
 
 func TestBootstrapRerunDoesNotRepeatMutations(t *testing.T) {

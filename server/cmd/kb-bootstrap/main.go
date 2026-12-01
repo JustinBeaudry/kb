@@ -29,6 +29,7 @@ func main() {
 		os.Exit(2)
 	}
 	cfg.hostInstallationID = os.Getenv("KB_INSTALLATION_ID")
+	cfg.journalNamespace = os.Getenv("KB_JOURNAL_NAMESPACE")
 	root := os.Getenv("KB_SUPERVISOR_ROOT")
 	if root == "" {
 		root = "/data/kb"

@@ -24,9 +24,13 @@ Use a Railway plan with at least one persistent volume and three private buckets
 
 ## First setup
 
-1. Deploy into a fresh project and select your Railway workspace. Use the generated API HTTPS domain. Supply independent archive and journal credentials and keep a protected recovery copy outside the project. See the [credential formats](../../docs/runbooks/credentials.md).
+1. Deploy into a fresh project and select your Railway workspace. Use one installation per Railway project. Use the generated API HTTPS domain. Supply independent archive and journal credentials and keep a protected recovery copy outside the project. See the [credential formats](../../docs/runbooks/credentials.md).
 2. Verify that `KB_INSTALLATION_ID` on the graph resolves to the new Railway project ID. Supply the installation's archive keyring through the protected `KB_BACKUP_KEYRING_CONTENTS` variable. Keep the owner's private key local.
-3. Create a mode-0700 directory for the deployment configuration, policy, and credential. Create a JSON policy with the initial project ID, an empty expected revision, and a new policy revision.
+3. Create a mode-0700 directory for the deployment configuration, policy, and credential. Save this initial policy as JSON, replacing the example project ID with your own. The positive spool limit allows clips and other artifacts to be staged.
+
+   ```json
+   {"ProjectID":"demo","ExpectedRevision":"","Policy":{"Revision":"initial","SpoolLimitBytes":268435456}}
+   ```
 4. Use the project, environment, graph service and graph deployment instance IDs from the new installation. Populate a JSON configuration with `target`, `railwayProject`, `environment`, `graphService`, `graphInstance`, `installationID`, `apiOrigin`, `ownerID`, `ownerPublicKey`, `project`, `policyFile` and `credentialFile`. The graph instance ID is the SSH target. Use absolute paths for the two files and for the optional `sshIdentity` key path.
 5. From a KB source checkout, run the preview and apply.
 

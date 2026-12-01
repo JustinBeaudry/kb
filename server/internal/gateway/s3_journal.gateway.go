@@ -332,6 +332,15 @@ func (g *S3DeletionJournal) Initialize(ctx context.Context) (domain.JournalBarri
 	if err := g.qualify(ctx); err != nil {
 		return domain.JournalBarrier{}, err
 	}
+	existing, err := g.client.GetObject(ctx, &s3.GetObjectInput{Bucket: aws.String(g.bucket), Key: aws.String(g.headKey())})
+	if err == nil {
+		_ = existing.Body.Close()
+		return domain.JournalBarrier{}, domain.ErrConflict
+	}
+	var api smithy.APIError
+	if !errors.As(err, &api) || (api.ErrorCode() != "NoSuchKey" && api.ErrorCode() != "NotFound") {
+		return domain.JournalBarrier{}, domain.ErrUnavailable
+	}
 	raw, err := g.seal(journalBody{Kind: "manifest"})
 	if err != nil {
 		return domain.JournalBarrier{}, err

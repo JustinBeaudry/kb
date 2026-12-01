@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import { installCommands, loadConfig, statusAllowsProject } from "../install";
+import { composeGraphVolume, installCommands, loadConfig, statusAllowsProject } from "../install";
 
 const common = {
   installationID: "fresh-kb",
@@ -64,5 +64,15 @@ describe("deployment targeting", () => {
     expect(statusAllowsProject(status, "demo")).toBe(true);
     expect(statusAllowsProject({ ...status, authorized_project_ids: ["demo", "personal"] }, "demo")).toBe(false);
     expect(statusAllowsProject({ ...status, connection_state: "degraded" }, "demo")).toBe(false);
+  });
+
+  test("refuses a Compose manifest that points graph storage at another installation", () => {
+    const graph = { volumes: [{ type: "volume", source: "graph", target: "/data" }] };
+    const config = { services: { graph }, volumes: { graph: { name: "fresh-kb_graph" } } };
+    expect(composeGraphVolume(config, "fresh-kb")).toBe("fresh-kb_graph");
+    expect(() => composeGraphVolume({ ...config, volumes: { graph: { name: "personal_graph" } } }, "fresh-kb"))
+      .toThrow("project-owned graph volume");
+    expect(() => composeGraphVolume({ ...config, volumes: { graph: { name: "fresh-kb_graph", external: true } } }, "fresh-kb"))
+      .toThrow("project-owned graph volume");
   });
 });

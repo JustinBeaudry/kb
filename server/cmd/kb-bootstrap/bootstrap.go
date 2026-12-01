@@ -22,7 +22,7 @@ import (
 
 type config struct {
 	installationID, hostInstallationID, ownerID, ownerKey, project string
-	root, credentialPath                                           string
+	root, credentialPath, journalNamespace                         string
 	policy                                                         []byte
 }
 
@@ -43,7 +43,7 @@ var hexCredential = regexp.MustCompile(`^[0-9a-f]{64}\n$`)
 var publicKey = regexp.MustCompile(`^[0-9a-fA-F]{64}$`)
 
 func bootstrap(ctx context.Context, cfg config, run hostCommand) error {
-	if cfg.installationID != cfg.hostInstallationID || domain.ValidateIDs(cfg.installationID, cfg.ownerID, cfg.project) != nil {
+	if cfg.installationID != cfg.hostInstallationID || domain.ValidateIDs(cfg.installationID, cfg.ownerID, cfg.project, cfg.journalNamespace) != nil {
 		return errors.New("installation identity or identifiers do not match the graph host")
 	}
 	if !publicKey.MatchString(cfg.ownerKey) || cfg.credentialPath != filepath.Join(cfg.root, "credential") {
@@ -69,7 +69,7 @@ func bootstrap(ctx context.Context, cfg config, run hostCommand) error {
 		return errors.New("bootstrap is already running on this host")
 	}
 
-	identity, _ := json.Marshal([]string{cfg.installationID, cfg.ownerID, strings.ToLower(cfg.ownerKey), cfg.project, string(cfg.policy)})
+	identity, _ := json.Marshal([]string{cfg.installationID, cfg.ownerID, strings.ToLower(cfg.ownerKey), cfg.project, cfg.journalNamespace, string(cfg.policy)})
 	fingerprint := sha256.Sum256(identity)
 	receipt := checkpoint{Fingerprint: hex.EncodeToString(fingerprint[:]), Phase: "new"}
 	statePath := filepath.Join(cfg.root, "state.json")
@@ -87,41 +87,60 @@ func bootstrap(ctx context.Context, cfg config, run hostCommand) error {
 	}
 
 	for {
+		owner, err := inspectOwner(ctx, run)
+		if err != nil {
+			return err
+		}
+		if receipt.Phase != "new" && receipt.Phase != "setup-pending" && !matchesOwner(owner, cfg) {
+			return errors.New("persisted owner differs from the configured bootstrap owner")
+		}
 		switch receipt.Phase {
 		case "new":
-			if err := initializeOwner(ctx, cfg, run, advance); err != nil {
+			if owner.ID != "" || owner.PublicKey != "" {
+				return errors.New("cannot bootstrap an existing graph owner")
+			}
+			args := []string{"--owner-id", cfg.ownerID, "--owner-public-key", cfg.ownerKey, "--project", cfg.project, "--credential-fd", "3"}
+			if err := runMutation(ctx, run, "setup", args, nil, cfg.credentialPath, "new", "setup-pending", advance); err != nil {
 				return err
 			}
 		case "setup-pending":
-			if !credentialPresent(cfg.credentialPath) {
+			if owner.ID == "" && owner.PublicKey == "" {
+				if err := clearEmptyCredential(cfg.credentialPath); err != nil {
+					return err
+				}
+				if err := advance("new"); err != nil {
+					return err
+				}
+				continue
+			}
+			if !matchesOwner(owner, cfg) || !credentialPresent(cfg.credentialPath) {
 				return errors.New("setup outcome unknown; inspect the owner and protected credential before retrying")
 			}
 			if err := advance("owner-confirmed"); err != nil {
 				return err
 			}
 		case "owner-confirmed":
-			if err := advance("journal-pending"); err != nil {
-				return err
+			if _, err := hostCall(ctx, run, "journal-check", nil, nil, nil); err == nil {
+				return errors.New("a journal already exists; bootstrap requires independent empty storage")
 			}
-			if _, err := hostCall(ctx, run, "journal-init", nil, nil, nil); err != nil {
+			if err := runMutation(ctx, run, "journal-init", nil, nil, "", "owner-confirmed", "journal-pending", advance); err != nil {
 				return err
 			}
 		case "journal-pending":
-			if err := confirmJournal(ctx, run); err != nil {
+			if err := confirmJournal(ctx, cfg.journalNamespace, true, run); err != nil {
 				return err
 			}
 			if err := advance("journal-confirmed"); err != nil {
 				return err
 			}
+		case "journal-conflict":
+			return errors.New("journal initialization reported existing storage; inspect the journal before retrying")
 		case "journal-confirmed":
-			if err := advance("policy-pending"); err != nil {
-				return err
-			}
-			if _, err := hostCall(ctx, run, "policy-update", nil, cfg.policy, nil); err != nil {
+			if err := runMutation(ctx, run, "policy-update", nil, cfg.policy, "", "journal-confirmed", "policy-pending", advance); err != nil {
 				return err
 			}
 		case "policy-pending", "ready":
-			if err := confirmJournal(ctx, run); err != nil {
+			if err := confirmJournal(ctx, cfg.journalNamespace, false, run); err != nil {
 				return err
 			}
 			if err := confirmPolicy(ctx, cfg.project, input.Policy, run); err != nil {
@@ -135,6 +154,22 @@ func bootstrap(ctx context.Context, cfg config, run hostCommand) error {
 			return errors.New("bootstrap checkpoint phase is invalid")
 		}
 	}
+}
+
+func inspectOwner(ctx context.Context, run hostCommand) (domain.OwnerIdentity, error) {
+	var owner domain.OwnerIdentity
+	out, err := hostCall(ctx, run, "owner-status", nil, nil, nil)
+	if err != nil {
+		return owner, err
+	}
+	if json.Unmarshal([]byte(out), &owner) != nil {
+		return owner, errors.New("could not verify the graph owner")
+	}
+	return owner, nil
+}
+
+func matchesOwner(owner domain.OwnerIdentity, cfg config) bool {
+	return owner.ID == cfg.ownerID && strings.EqualFold(owner.PublicKey, cfg.ownerKey)
 }
 
 func readPolicy(raw []byte, project string) (policyInput, error) {
@@ -157,23 +192,62 @@ func readPolicy(raw []byte, project string) (policyInput, error) {
 	return input, nil
 }
 
-func initializeOwner(ctx context.Context, cfg config, run hostCommand, advance func(string) error) error {
-	file, err := os.OpenFile(cfg.credentialPath, os.O_WRONLY|os.O_CREATE|os.O_EXCL|unix.O_NOFOLLOW, 0600)
-	if err != nil {
-		return errors.New("cannot create new protected setup credential")
+func runMutation(ctx context.Context, run hostCommand, op string, args []string, input []byte, sink, prior, pending string, advance func(string) error) error {
+	before := func(ctx context.Context, action string, flags []string, body []byte, _ *os.File) (string, string, error) {
+		if action != op {
+			return run(ctx, action, flags, body, nil)
+		}
+		// hostCall checks readiness first. Persist intent immediately before dispatch.
+		if err := advance(pending); err != nil {
+			return "", "", err
+		}
+		var file *os.File
+		if sink != "" {
+			var err error
+			file, err = os.OpenFile(sink, os.O_WRONLY|os.O_CREATE|os.O_EXCL|unix.O_NOFOLLOW, 0600)
+			if err != nil {
+				return "", "", err
+			}
+		}
+		out, stderr, err := run(ctx, action, flags, body, file)
+		if file != nil {
+			syncErr := file.Sync()
+			closeErr := file.Close()
+			if syncErr != nil || closeErr != nil {
+				return "", "", errors.New("could not sync protected credential")
+			}
+		}
+		if err != nil && ctx.Err() == nil && out == "" {
+			if isAdmissionRefusal(op, stderr) {
+				if sink != "" {
+					if err := clearEmptyCredential(sink); err != nil {
+						return "", "", err
+					}
+				}
+				if err := advance(prior); err != nil {
+					return "", "", err
+				}
+			} else if op == "journal-init" && strings.HasPrefix(stderr, "journal-init: conflict: ") {
+				if err := advance("journal-conflict"); err != nil {
+					return "", "", err
+				}
+			}
+		}
+		return out, stderr, err
 	}
-	defer func() { _ = file.Close() }()
-	if err := advance("setup-pending"); err != nil {
-		return err
+	_, err := hostCall(ctx, before, op, args, input, nil)
+	return err
+}
+
+func clearEmptyCredential(path string) error {
+	info, err := os.Lstat(path)
+	if errors.Is(err, os.ErrNotExist) {
+		return nil
 	}
-	args := []string{"--owner-id", cfg.ownerID, "--owner-public-key", cfg.ownerKey, "--project", cfg.project, "--credential-fd", "3"}
-	if _, err := hostCall(ctx, run, "setup", args, nil, file); err != nil {
-		return err
+	if err != nil || !info.Mode().IsRegular() || info.Mode().Perm() != 0600 || info.Size() != 0 {
+		return errors.New("unexpected setup credential; inspect it before retrying")
 	}
-	if err := file.Sync(); err != nil || !credentialPresent(cfg.credentialPath) {
-		return errors.New("setup completed without a confirmed protected credential")
-	}
-	return advance("owner-confirmed")
+	return os.Remove(path)
 }
 
 func credentialPresent(path string) bool {
@@ -185,10 +259,10 @@ func credentialPresent(path string) bool {
 	return err == nil && hexCredential.Match(b)
 }
 
-func confirmJournal(ctx context.Context, run hostCommand) error {
+func confirmJournal(ctx context.Context, namespace string, initial bool, run hostCommand) error {
 	out, err := hostCall(ctx, run, "journal-check", nil, nil, nil)
 	var barrier domain.JournalBarrier
-	if err != nil || json.Unmarshal([]byte(out), &barrier) != nil || barrier.Namespace == "" || barrier.Digest == "" {
+	if err != nil || json.Unmarshal([]byte(out), &barrier) != nil || barrier.Namespace != namespace || barrier.Digest == "" || (initial && barrier.Sequence != 0) {
 		return errors.New("journal outcome unconfirmed; inspect the independent journal before retrying")
 	}
 	return nil
@@ -220,8 +294,7 @@ func hostCall(ctx context.Context, run hostCommand, op string, args []string, in
 			if err == nil {
 				return out, nil
 			}
-			refusal := op + ": maintenance: admission refused; retry after the current maintenance operation completes"
-			if timedOut || out != "" || strings.TrimSuffix(stderr, "\n") != refusal {
+			if timedOut || out != "" || !isAdmissionRefusal(op, stderr) {
 				return "", fmt.Errorf("%s failed or its outcome is unknown; bootstrap state was preserved", op)
 			}
 		}
@@ -231,6 +304,10 @@ func hostCall(ctx context.Context, run hostCommand, op string, args []string, in
 		case <-time.After(time.Second):
 		}
 	}
+}
+
+func isAdmissionRefusal(op, stderr string) bool {
+	return strings.TrimSuffix(stderr, "\n") == op+": maintenance: admission refused; retry after the current maintenance operation completes"
 }
 
 func supervisorReady(raw string) bool {

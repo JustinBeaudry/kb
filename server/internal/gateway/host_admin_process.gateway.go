@@ -98,7 +98,7 @@ func childArguments(r domain.HostAdminRequest) ([]string, error) {
 		add("--client-id", o.ClientID)
 	case "owner-rotate":
 		add("--owner-public-key", o.PublicKey)
-	case "oauth-requests":
+	case "owner-status", "oauth-requests":
 	case "oauth-approve":
 		add("--code", o.Code)
 		add("--project", o.ProjectID)

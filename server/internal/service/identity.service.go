@@ -293,6 +293,18 @@ func hostOwner(ctx context.Context, tx Tx, repo interface {
 	}
 	return domain.Principal{Role: domain.RoleOwner, OwnerID: owner.ID}, nil
 }
+
+// OwnerHost reports the public identity for the protected host bootstrap.
+func (s *IdentityService) OwnerHost(ctx context.Context) (OwnerIdentity, error) {
+	var owner OwnerIdentity
+	err := s.tx.Within(ctx, func(ctx context.Context, tx Tx) error {
+		var err error
+		owner, err = s.repo.Owner(ctx, tx)
+		return err
+	})
+	return owner, err
+}
+
 func (s *IdentityService) EnrollHost(ctx context.Context, input EnrollInput) (ClientCredential, error) {
 	var c ClientCredential
 	err := s.tx.Within(ctx, func(ctx context.Context, tx Tx) error {

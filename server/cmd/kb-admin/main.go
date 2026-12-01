@@ -40,6 +40,8 @@ Host backup/restore uses kb-supervisor; recovery_unavailable reports an unavaila
 kb-admin enroll --project PROJECT --credential-fd FD [--client-id ID] [--role agent] [--capabilities LIST] [--ttl DURATION]
 kb-admin rotate --client-id ID --credential-fd FD [--ttl DURATION]
 kb-admin revoke --client-id ID
+kb-admin owner-status
+Shows the persisted public owner identity on the protected graph host.
 kb-admin owner-rotate --owner-public-key 64_HEX_NOSTR_PUBLIC_KEY
 owner-rotate replaces a lost or stolen owner signing key with a new public key.
 Signatures by the old key stop verifying at once; the old key is kept as retired
@@ -249,7 +251,7 @@ func run(ctx context.Context, args []string, output io.Writer) error {
 	}
 	if err != nil && len(args) > 0 {
 		switch args[0] {
-		case "setup", "enroll", "rotate", "revoke", "owner-rotate", "oauth-requests", "oauth-approve", "oauth-deny", "list", "access", "verify", "reject", "invalidate", "verify-check", "lesson-publish", "recover", "delete", "deletion-status", "policy", "policy-update", "policy-share", "journal-init", "journal-check", "decisions", "decision-request", "decision-sync", "decision-challenge", "decision-approve", "judgments":
+		case "setup", "enroll", "rotate", "revoke", "owner-status", "owner-rotate", "oauth-requests", "oauth-approve", "oauth-deny", "list", "access", "verify", "reject", "invalidate", "verify-check", "lesson-publish", "recover", "delete", "deletion-status", "policy", "policy-update", "policy-share", "journal-init", "journal-check", "decisions", "decision-request", "decision-sync", "decision-challenge", "decision-approve", "judgments":
 			return commandError{command: args[0], cause: err}
 		}
 	}
@@ -271,7 +273,7 @@ func runAdminRouted(ctx context.Context, args []string, output io.Writer, stdin 
 		return domain.ErrUnavailable
 	}
 	switch command {
-	case "setup", "enroll", "rotate", "revoke", "owner-rotate", "oauth-requests", "oauth-approve", "oauth-deny", "list", "access", "verify", "reject", "invalidate", "verify-check", "lesson-publish", "delete", "deletion-status", "policy", "policy-update", "policy-share", "journal-init", "journal-check", "decisions", "decision-request", "decision-sync", "decision-challenge", "decision-approve", "judgments":
+	case "setup", "enroll", "rotate", "revoke", "owner-status", "owner-rotate", "oauth-requests", "oauth-approve", "oauth-deny", "list", "access", "verify", "reject", "invalidate", "verify-check", "lesson-publish", "delete", "deletion-status", "policy", "policy-update", "policy-share", "journal-init", "journal-check", "decisions", "decision-request", "decision-sync", "decision-challenge", "decision-approve", "judgments":
 	default:
 		return domain.ErrInvalidInput
 	}
@@ -296,7 +298,7 @@ func runAdminRouted(ctx context.Context, args []string, output io.Writer, stdin 
 		flags.StringVar(&ttlText, "ttl", "", "credential lifetime")
 	case "owner-rotate":
 		flags.StringVar(&key, "owner-public-key", "", "new public signing key")
-	case "oauth-requests":
+	case "owner-status", "oauth-requests":
 	case "oauth-approve":
 		flags.StringVar(&code, "code", "", "approval code shown on the page")
 		flags.StringVar(&project, "project", "", "comma-separated projects to grant; omit to grant the request's only project")
@@ -456,7 +458,7 @@ func runAdminRouted(ctx context.Context, args []string, output io.Writer, stdin 
 			return err
 		}
 	}
-	admin, closeAdmin, err := factory(ctx, command != "setup")
+	admin, closeAdmin, err := factory(ctx, command != "setup" && command != "owner-status")
 	if err != nil {
 		return err
 	}
@@ -520,6 +522,18 @@ func runAdminRouted(ctx context.Context, args []string, output io.Writer, stdin 
 			return err
 		}
 		return json.NewEncoder(output).Encode(result)
+	case "owner-status":
+		reader, ok := admin.identity.(interface {
+			OwnerHost(context.Context) (domain.OwnerIdentity, error)
+		})
+		if !ok {
+			return domain.ErrUnavailable
+		}
+		owner, err := reader.OwnerHost(ctx)
+		if err != nil {
+			return err
+		}
+		return json.NewEncoder(output).Encode(owner)
 	case "owner-rotate":
 		change, err := admin.identity.ReplaceOwnerKeyHost(ctx, key)
 		if err != nil {

@@ -1,9 +1,15 @@
-import { chmod, link, lstat, mkdtemp, readFile, rm } from "node:fs/promises";
+import { chmod, link, lstat, mkdtemp, open, readFile, rm } from "node:fs/promises";
 import { dirname, isAbsolute, join } from "node:path";
 import { setTimeout as delay } from "node:timers/promises";
 
 const hostCredential = "/data/kb/bootstrap/credential";
 const identifier = /^[A-Za-z0-9][A-Za-z0-9_.-]{0,95}$/;
+const probeCredential = ["/bin/sh", "-s"];
+const probeScript = new TextEncoder().encode(
+  `if [ -f '${hostCredential}' ] && [ ! -L '${hostCredential}' ]; then printf present;
+elif [ ! -e '${hostCredential}' ] && [ ! -L '${hostCredential}' ]; then printf absent;
+else exit 2; fi\n`,
+);
 
 interface Common {
   installationID: string;
@@ -74,6 +80,7 @@ export function installCommands(config: InstallConfig) {
       start: [...compose, "up", "-d"],
       bootstrap: [...compose, "exec", "-T", "graph", ...bootstrap],
       copy: [...compose, "cp", `graph:${hostCredential}`],
+      probe: [...compose, "exec", "-T", "graph", ...probeCredential],
       cleanup: [...compose, "exec", "-T", "graph", "rm", "-f", hostCredential],
     };
   }
@@ -87,6 +94,7 @@ export function installCommands(config: InstallConfig) {
       ...ssh, "/usr/bin/setpriv", "--reuid=7474", "--regid=7474", "--clear-groups", ...bootstrap,
     ],
     copy: ["scp", "-B", "-p", ...identity, `${config.graphInstance}@ssh.railway.com:${hostCredential}`],
+    probe: [...ssh, ...probeCredential],
     cleanup: [...ssh, "/bin/rm", "-f", hostCredential],
   };
 }
@@ -99,12 +107,58 @@ export function statusAllowsProject(status: unknown, project: string): boolean {
     && Array.isArray(capabilities) && capabilities.includes("status:read");
 }
 
-async function run(command: string[], stage: string, stdin?: Uint8Array): Promise<void> {
+async function run(command: string[], stage: string, stdin?: Uint8Array, capture = false): Promise<string> {
   const result = Bun.spawn(command, {
-    stdin: stdin ?? "ignore", stdout: "ignore", stderr: "ignore",
+    stdin: stdin ?? "ignore", stdout: capture ? "pipe" : "ignore", stderr: "ignore",
     timeout: 16 * 60 * 1000,
   });
+  const output = result.stdout ? await new Response(result.stdout).text() : "";
   if (await result.exited !== 0) throw new InstallError(`${stage} failed or its outcome is unknown`);
+  return output.trim();
+}
+
+export function composeGraphVolume(detail: unknown, project: string): string {
+  if (!isRecord(detail) || !isRecord(detail.services) || !isRecord(detail.services.graph)
+      || !Array.isArray(detail.services.graph.volumes) || !isRecord(detail.volumes)) {
+    throw new InstallError("Compose configuration must define a project-owned graph volume");
+  }
+  const mounts: unknown[] = detail.services.graph.volumes;
+  const volume = mounts.find((mount) => isRecord(mount) && mount.target === "/data");
+  const source = isRecord(volume) && volume.type === "volume" && typeof volume.source === "string" ? volume.source : "";
+  const entry = detail.volumes[source];
+  if (!source || !isRecord(entry) || entry.external === true || entry.name !== `${project}_${source}`) {
+    throw new InstallError("Compose configuration must use a project-owned graph volume");
+  }
+  return entry.name;
+}
+
+async function checkComposeTarget(config: Extract<InstallConfig, { target: "compose" }>): Promise<void> {
+  const docker = ["docker", "--context", config.context];
+  const compose = [...docker, "compose", "-f", config.composeFile, "-p", config.composeProject];
+  const manifest = await run([...compose, "config", "--format", "json", "--no-env-resolution"], "Compose configuration check", undefined, true);
+  const detail: unknown = JSON.parse(manifest);
+  const volume = composeGraphVolume(detail, config.composeProject);
+  if (!isRecord(detail) || !isRecord(detail.services) || !isRecord(detail.services.graph)
+      || !isRecord(detail.services.graph.environment)
+      || detail.services.graph.environment.KB_INSTALLATION_ID !== config.installationID) {
+    throw new InstallError("Compose configuration does not declare the requested graph installation ID");
+  }
+  const labels = ["--filter", `label=com.docker.compose.project=${config.composeProject}`];
+  const volumes = await run([...docker, "volume", "ls", "--format", "{{.Name}}"], "Compose volume check", undefined, true);
+  const containers = await run([...docker, "ps", "-a", ...labels, "--format", "{{.ID}} {{.Label \"com.docker.compose.service\"}}"], "Compose container check", undefined, true);
+  if (!containers && !volumes.split("\n").includes(volume)) return;
+  const graphs = containers.split("\n").filter((row) => /^[a-f0-9]+ graph$/.test(row));
+  if (graphs.length !== 1) throw new InstallError("Cannot verify the owner of the existing Compose resources");
+  const graph = graphs[0]?.split(" ")[0] ?? "";
+  const identity = '{{range .Config.Env}}{{if eq (index (split . "=") 0) "KB_INSTALLATION_ID"}}{{println .}}{{end}}{{end}}';
+  const actual = await run([...docker, "inspect", "--format", identity, graph], "Existing Compose installation check", undefined, true);
+  if (actual !== `KB_INSTALLATION_ID=${config.installationID}`) {
+    throw new InstallError("Existing Compose installation ID differs from the requested installation");
+  }
+  const mount = '{{range .Mounts}}{{if eq .Destination "/data"}}{{println .Name}}{{end}}{{end}}';
+  if (await run([...docker, "inspect", "--format", mount, graph], "Existing graph volume check", undefined, true) !== volume) {
+    throw new InstallError("Existing Compose graph is attached to a different data volume");
+  }
 }
 
 async function verifyCredential(path: string, config: InstallConfig): Promise<void> {
@@ -126,11 +180,13 @@ async function verifyCredential(path: string, config: InstallConfig): Promise<vo
   throw new InstallError("Authenticated readiness did not confirm the configured project");
 }
 
-async function deliver(config: InstallConfig, copy: string[]): Promise<void> {
-  if (await Bun.file(config.credentialFile).exists()) {
+async function deliver(config: InstallConfig, copy: string[], hostCopy: string): Promise<void> {
+  const exists = await Bun.file(config.credentialFile).exists();
+  if (hostCopy === "absent" && exists) {
     await verifyCredential(config.credentialFile, config);
     return;
   }
+  if (hostCopy !== "present") throw new InstallError("The expected graph credential could not be found");
   const parent = dirname(config.credentialFile);
   const info = await lstat(parent);
   if (!info.isDirectory() || (info.mode & 0o077) !== 0 || info.uid !== process.getuid?.()) {
@@ -142,7 +198,18 @@ async function deliver(config: InstallConfig, copy: string[]): Promise<void> {
     await run([...copy, path], "Protected credential transfer");
     await chmod(path, 0o600);
     await verifyCredential(path, config);
-    await link(path, config.credentialFile);
+    if (exists) {
+      await verifyCredential(config.credentialFile, config);
+      if (await readFile(path, "utf8") !== await readFile(config.credentialFile, "utf8")) {
+        throw new InstallError("Local and graph credentials differ; both copies were preserved");
+      }
+    } else {
+      await link(path, config.credentialFile);
+    }
+    for (const durable of [config.credentialFile, parent]) {
+      const file = await open(durable, "r");
+      try { await file.sync(); } finally { await file.close(); }
+    }
   } finally {
     await rm(temporary, { recursive: true, force: true });
   }
@@ -156,6 +223,7 @@ async function main(args: string[]): Promise<void> {
   }
   const config = loadConfig(await Bun.file(path).json());
   if (config.target !== target) throw new Error("The selected target does not match the configuration");
+  if (config.target === "compose") await checkComposeTarget(config);
   const commands = installCommands(config);
   if (action === "plan") {
     const destination = config.target === "compose"
@@ -168,7 +236,7 @@ async function main(args: string[]): Promise<void> {
   if (policy.size > 64 * 1024 || !await policy.exists()) throw new Error("Provide an initial policy file up to 64 KiB");
   if (commands.start) await run(commands.start, "Compose startup");
   await run(commands.bootstrap, "Graph bootstrap", new Uint8Array(await policy.arrayBuffer()));
-  await deliver(config, commands.copy);
+  await deliver(config, commands.copy, await run(commands.probe, "Graph credential check", probeScript, true));
   await run(commands.cleanup, "Cleanup of the verified host credential");
   console.log(`KB is ready at ${config.apiOrigin} for project ${config.project}`);
 }
