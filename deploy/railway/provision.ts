@@ -15,7 +15,8 @@ const installationID = "${{RAILWAY_PROJECT_ID}}";
 const graphSecret = '${{secret(64, "0123456789abcdef")}}';
 const maintenanceSecret = '${{secret(64, "0123456789abcdef")}}';
 const retrievalSecret = '${{secret(64, "0123456789abcdef")}}';
-const journalKey = '${{secret(43, "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/")}}=';
+// A 32-byte Base64 key ends with two zero padding bits in its final sextet.
+const journalKey = '${{secret(42, "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/")}}${{secret(1, "AEIMQUYcgkosw048")}}=';
 
 function storageRole(prefix: string, bucket: string): Variables {
   return {
@@ -90,11 +91,46 @@ export function templateTopology(images: Record<ServiceName, string>) {
   return { buckets: ["evidence", "journal", "backups"], services };
 }
 
+function isRecord(value: unknown): value is Record<string, unknown> {
+  return typeof value === "object" && value !== null && !Array.isArray(value);
+}
+
+export function templateDeployArgs(code: string, config: unknown, images: Record<ServiceName, string>): string[] {
+  if (!/^[A-Za-z0-9-]+$/.test(code) || !isRecord(config) || !isRecord(config.services)) {
+    throw new Error("Expected a Railway template code and serialized service configuration");
+  }
+  const known = templateTopology(images);
+  const args = ["railway", "deploy", "--template", code];
+  for (const service of Object.values(config.services)) {
+    if (!isRecord(service) || !isRecord(service.variables)) throw new Error("Malformed template variables");
+    const expected = known.services.find((candidate) => candidate.name === service.name);
+    if (!expected) throw new Error("Unexpected service in KB template");
+    for (const [key, item] of Object.entries(service.variables)) {
+      if (!isRecord(item)) throw new Error("Malformed template variable");
+      const value = expected.variables[key];
+      if (typeof item.defaultValue === "string" && item.defaultValue !== "") {
+        if (item.defaultValue !== value) throw new Error(`Unexpected default for ${expected.name}.${key}`);
+        continue;
+      }
+      if (item.isOptional === true) continue;
+      if (!value || value.includes("${{") || key.endsWith("_CONTENTS")) {
+        throw new Error(`${expected.name}.${key} requires protected configuration before deployment`);
+      }
+      args.push("--variable", `${expected.name}.${key}=${value}`);
+    }
+  }
+  return args;
+}
+
 if (import.meta.main) {
-  const [api, worker, graph, ...rest] = process.argv.slice(2);
+  const [, , first, ...input] = process.argv;
+  const [code, configPath, ...images] = input;
+  const [api, worker, graph, ...rest] = first === "overrides" ? images : [first, ...input];
   if (!api || !worker || !graph || rest.length !== 0) {
     console.error("Usage: bun run deploy/railway/provision.ts API_IMAGE WORKER_IMAGE GRAPH_IMAGE");
     process.exitCode = 2;
+  } else if (first === "overrides" && code && configPath) {
+    console.log(JSON.stringify(templateDeployArgs(code, await Bun.file(configPath).json(), { api, worker, graph })));
   } else {
     console.log(JSON.stringify(templateTopology({ api, worker, graph }), null, 2));
   }

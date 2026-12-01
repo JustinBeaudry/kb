@@ -1,15 +1,33 @@
-# KB — Private Knowledge Base
+# Deploy and Host KB — Private Knowledge Base
 
 Deploy a private knowledge base for your AI tools. Capture sources, retrieve cited context, and keep your data in your own deployment.
 
+## About Hosting KB
+
 The template installs an HTTPS API, a private worker and a private Neo4j graph supervisor with a persistent volume. Configure dedicated S3-compatible evidence, deletion journal and backup storage. Use the immutable release images listed in the template and keep the graph and worker on the private network.
+
+## Why Deploy KB on Railway
+
+Railway can provision the KB services, volume, and object buckets together and give the API an HTTPS origin. You manage access from your own project. The same images also run on an operator-managed Docker host.
+
+## Common Use Cases
+
+- Save web articles and other sources for later retrieval.
+- Give agents a project-scoped knowledge base with cited answers.
+- Maintain independent installations for different teams or experiments.
+
+## Dependencies for KB
+
+### Deployment Dependencies
+
+Use a Railway plan with at least one persistent volume and three private buckets, an authenticated Railway CLI with SSH configured, Bun for the bootstrap client, and a per-installation archive keyring. Keep an independent recovery copy of the keyring.
 
 ## First setup
 
 1. Deploy into a fresh project and select your Railway workspace. Use the generated API HTTPS domain. Supply independent archive and journal credentials and keep a protected recovery copy outside the project. See the [credential formats](../../docs/runbooks/credentials.md).
-2. Set `KB_INSTALLATION_ID` on the graph to the new Railway project ID and supply the installation's archive keyring. Keep the owner's private key local.
+2. Verify that `KB_INSTALLATION_ID` on the graph resolves to the new Railway project ID. Supply the installation's archive keyring through the protected `KB_BACKUP_KEYRING_CONTENTS` variable. Keep the owner's private key local.
 3. Create a mode-0700 directory for the deployment configuration, policy, and credential. Create a JSON policy with the initial project ID, an empty expected revision, and a new policy revision.
-4. Use the project, environment, graph service and graph deployment instance IDs from the new installation. Populate a JSON configuration with `target`, `railwayProject`, `environment`, `graphService`, `graphInstance`, `installationID`, `apiOrigin`, `ownerID`, `ownerPublicKey`, `project`, `policyFile` and `credentialFile`. The graph instance ID is the SSH target. Use absolute paths for the two files.
+4. Use the project, environment, graph service and graph deployment instance IDs from the new installation. Populate a JSON configuration with `target`, `railwayProject`, `environment`, `graphService`, `graphInstance`, `installationID`, `apiOrigin`, `ownerID`, `ownerPublicKey`, `project`, `policyFile` and `credentialFile`. The graph instance ID is the SSH target. Use absolute paths for the two files and for the optional `sshIdentity` key path.
 5. From a KB source checkout, run the preview and apply.
 
 ```sh
@@ -30,5 +48,7 @@ bun run deploy/railway/provision.ts "$KB_API_IMAGE" "$KB_WORKER_IMAGE" "$KB_GRAP
 ```
 
 Use an empty reference project in the publisher workspace. The generator emits bucket references and per-install secret expressions for the template composer. Verify that the clone creates distinct evidence, journal and backup buckets and resolves every reference. If it cannot, provision those buckets in the target project and wire the generated references before bootstrap. The backup keyring needs a fresh age identity and independent manifest key per installation. Keep the reviewer login out of the template.
+
+Railway's project-to-template generator preserves references and secret expressions. It leaves literal values as required inputs. In the editor, set those input defaults to the matching public values in the generated topology. For private CLI qualification, use `bun run deploy/railway/provision.ts overrides CODE SERIALIZED_CONFIG API_IMAGE WORKER_IMAGE GRAPH_IMAGE` to generate the `railway deploy` argv for an explicitly linked, empty test project. The helper rejects missing credentials and emits only public overrides.
 
 Publish after a blank-project clone can complete authenticated setup, restart and repeat the same bootstrap without reinitializing. Verify the public image digests, support link, and actual template code before adding a deploy button.

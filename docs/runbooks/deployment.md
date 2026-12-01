@@ -2,6 +2,21 @@
 
 This runbook covers the three-service O2 slice: API, worker and private Neo4j Community with its supervisor. The owner selected personal Applied Labs, a new `kb-memory` project and `us-east4-eqdc4a`. Show the completed configuration, fixed source identity and locally qualified image identities before the first deployment; record provider-built image identities after deployment when they exist. Existing projects are outside this scope. Model routes and historical capture stay disabled.
 
+## Initialize a new installation from your terminal
+
+Use `deploy/install.ts` for a fresh deployment or to resume a bootstrap it already started. The Compose target starts the pinned images in `deploy/compose.yaml`. The Railway target starts from a provisioned or [template-created installation](../../deploy/railway/template.md). Each target runs the same `kb-bootstrap` executable in the graph image and validates the selected installation ID before mutation.
+
+For Compose, supply an explicit Docker context and project name, the three image digests, an installation ID, and the three protected service environment files required by `deploy/compose.yaml`. Provide dedicated S3-compatible evidence, journal, and backup credentials following [the credential runbook](credentials.md). Bind the API to loopback for a local TLS reverse proxy or set the desired API bind address. The mounted TLS key and certificate must be readable by the API runtime UID. Graph and worker have no published ports.
+
+Prepare an operator-only directory, an initial policy JSON file, and a deployment configuration with the chosen target, owner public key, initial project, policy file, and credential destination. Provide only a public owner key. For the configuration fields, see [the Railway template instructions](../../deploy/railway/template.md).
+
+```sh
+bun run deploy/install.ts plan --target compose --config "$KB_INSTALL_CONFIG"
+bun run deploy/install.ts apply --target compose --config "$KB_INSTALL_CONFIG"
+```
+
+The graph command checkpoints the owner, journal, and initial policy stages on the protected volume. A rerun verifies state before continuing. An uncertain setup is recoverable automatically only when its protected credential is intact. An uncertain journal or policy write is confirmed by reading the durable state. If confirmation fails, the command reports the affected phase and preserves the current files. If the graph host is healthy but the outer command lost the credential transfer, rerun with the same configuration. The installer verifies the credential against the chosen API origin before removing the graph-host copy. Keep the local credential file for subsequent verification and imports.
+
 ## Release and local qualification
 
 `deploy/versions.json` pins tools and base images; `deploy/resource-manifest.json` records sizing, reviewed staged settings, cost assumptions and remaining provider checks. Before first deploy, record the reviewed source commit/base and fixed upload tree SHA256 plus `local_qualified_image_digests`; a base commit alone does not describe uncommitted changes. `provider_deployed_image_digests` remain null until the provider actually builds/deploys that source, then record those digests and exact deployment IDs separately. A CLI source upload does not make its later provider-built image digest available before deployment.

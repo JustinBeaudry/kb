@@ -17,8 +17,10 @@ interface Common {
 
 type InstallConfig = Common & (
   | { target: "compose"; context: string; composeFile: string; composeProject: string }
-  | { target: "railway"; railwayProject: string; environment: string; graphService: string; graphInstance: string }
+  | { target: "railway"; railwayProject: string; environment: string; graphService: string; graphInstance: string; sshIdentity?: string }
 );
+
+class InstallError extends Error {}
 
 function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === "object" && value !== null && !Array.isArray(value);
@@ -56,6 +58,7 @@ export function loadConfig(input: unknown): InstallConfig {
   return {
     ...common, target: "railway", railwayProject: id("railwayProject"),
     environment: id("environment"), graphService: id("graphService"), graphInstance: id("graphInstance"),
+    ...(input.sshIdentity === undefined ? {} : { sshIdentity: path("sshIdentity") }),
   };
 }
 
@@ -71,15 +74,20 @@ export function installCommands(config: InstallConfig) {
       start: [...compose, "up", "-d"],
       bootstrap: [...compose, "exec", "-T", "graph", ...bootstrap],
       copy: [...compose, "cp", `graph:${hostCredential}`],
+      cleanup: [...compose, "exec", "-T", "graph", "rm", "-f", hostCredential],
     };
   }
+  const identity = config.sshIdentity ? ["-i", config.sshIdentity] : [];
+  const ssh = [
+    "railway", "ssh", "-p", config.railwayProject, "-e", config.environment, "-s", config.graphService,
+    "-d", config.graphInstance, ...identity, "--",
+  ];
   return {
     bootstrap: [
-      "railway", "ssh", "-p", config.railwayProject, "-e", config.environment, "-s", config.graphService,
-      "-d", config.graphInstance, "--", "/usr/bin/setpriv", "--reuid=7474", "--regid=7474",
-      "--clear-groups", ...bootstrap,
+      ...ssh, "/usr/bin/setpriv", "--reuid=7474", "--regid=7474", "--clear-groups", ...bootstrap,
     ],
-    copy: ["scp", "-B", "-p", `${config.graphInstance}@ssh.railway.com:${hostCredential}`],
+    copy: ["scp", "-B", "-p", ...identity, `${config.graphInstance}@ssh.railway.com:${hostCredential}`],
+    cleanup: [...ssh, "/bin/rm", "-f", hostCredential],
   };
 }
 
@@ -96,7 +104,7 @@ async function run(command: string[], stage: string, stdin?: Uint8Array): Promis
     stdin: stdin ?? "ignore", stdout: "ignore", stderr: "ignore",
     timeout: 16 * 60 * 1000,
   });
-  if (await result.exited !== 0) throw new Error(`${stage} failed or its outcome is unknown`);
+  if (await result.exited !== 0) throw new InstallError(`${stage} failed or its outcome is unknown`);
 }
 
 async function verifyCredential(path: string, config: InstallConfig): Promise<void> {
@@ -115,7 +123,7 @@ async function verifyCredential(path: string, config: InstallConfig): Promise<vo
     if (response && ![200, 429, 503].includes(response.status)) break;
     await delay(2000);
   }
-  throw new Error("Authenticated readiness did not confirm the configured project");
+  throw new InstallError("Authenticated readiness did not confirm the configured project");
 }
 
 async function deliver(config: InstallConfig, copy: string[]): Promise<void> {
@@ -161,13 +169,14 @@ async function main(args: string[]): Promise<void> {
   if (commands.start) await run(commands.start, "Compose startup");
   await run(commands.bootstrap, "Graph bootstrap", new Uint8Array(await policy.arrayBuffer()));
   await deliver(config, commands.copy);
+  await run(commands.cleanup, "Cleanup of the verified host credential");
   console.log(`KB is ready at ${config.apiOrigin} for project ${config.project}`);
 }
 
 if (import.meta.main) {
-  await main(process.argv.slice(2)).catch(() => {
+  await main(process.argv.slice(2)).catch((error: unknown) => {
     // An error thrown by a remote tool or malformed JSON can contain secrets.
-    console.error("Installation failed. Check the selected target, protected inputs, and graph bootstrap status.");
+    console.error(error instanceof InstallError ? error.message : "Installation failed. Check the selected target and protected inputs.");
     process.exitCode = 1;
   });
 }

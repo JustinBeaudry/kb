@@ -27,6 +27,10 @@ describe("deployment targeting", () => {
       "fresh-kb", "exec", "-T", "graph",
     ]);
     expect(commands.bootstrap).toContain("fresh-kb");
+    expect(commands.cleanup).toEqual([
+      "docker", "--context", "local-dev", "compose", "-f", "/tmp/kb/compose.yaml", "-p",
+      "fresh-kb", "exec", "-T", "graph", "rm", "-f", "/data/kb/bootstrap/credential",
+    ]);
   });
 
   test("Railway uses the same bootstrap with explicit project and instance IDs", () => {
@@ -42,6 +46,9 @@ describe("deployment targeting", () => {
     ]);
     expect(commands.bootstrap).toContain("/usr/local/bin/kb-bootstrap");
     expect(commands.bootstrap).toContain("fresh-kb");
+    expect(commands.cleanup).toEqual([
+      ...commands.bootstrap.slice(0, 11), "/bin/rm", "-f", "/data/kb/bootstrap/credential",
+    ]);
   });
 
   test("requires encrypted transport except for explicit loopback Compose", () => {

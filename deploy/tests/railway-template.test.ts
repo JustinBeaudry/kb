@@ -1,5 +1,5 @@
 import { expect, test } from "bun:test";
-import { templateTopology } from "../railway/provision";
+import { templateDeployArgs, templateTopology } from "../railway/provision";
 
 const digest = "a".repeat(64);
 const images = {
@@ -33,4 +33,33 @@ test("an app receives only its storage and signing roles", () => {
 
 test("the Marketplace topology refuses moving image tags", () => {
   expect(() => templateTopology({ ...images, graph: "ghcr.io/owner/graph:latest" })).toThrow("digest");
+});
+
+test("every generated journal key has a canonical final base64 character", () => {
+  const graph = templateTopology(images).services.find((service) => service.name === "graph");
+  const expression = graph?.variables.KB_JOURNAL_KEYRING_CONTENTS ?? "";
+  const parts = [...expression.matchAll(/secret\((\d+), "([A-Za-z0-9+/]+)"\)/g)];
+  expect(parts.map((part) => Number(part[1]))).toEqual([42, 1]);
+  const tail = parts.at(1)?.[2] ?? "";
+  expect(tail).toHaveLength(16);
+  for (const char of tail) {
+    const key = "A".repeat(42) + char + "=";
+    expect(Buffer.from(key, "base64").toString("base64")).toBe(key);
+  }
+});
+
+test("the clone command fills absent public defaults without passing secrets on the command line", () => {
+  const input = {
+    services: {
+      graph: { name: "graph", variables: {
+        PORT: { defaultValue: null },
+        KB_GRAPH_SECRET_CONTENTS: { defaultValue: '${{secret(64, "0123456789abcdef")}}' },
+      } },
+    },
+  };
+  expect(templateDeployArgs("test-code", input, images)).toEqual([
+    "railway", "deploy", "--template", "test-code", "--variable", "graph.PORT=8091",
+  ]);
+  input.services.graph.variables.KB_GRAPH_SECRET_CONTENTS.defaultValue = "";
+  expect(() => templateDeployArgs("test-code", input, images)).toThrow("requires protected configuration");
 });
