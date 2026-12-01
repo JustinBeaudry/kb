@@ -127,6 +127,10 @@ async function run(command: string[], stage: string, stdin?: Uint8Array, capture
 
 function bootstrapHint(stderr: string): string {
   const known = new Set([
+    "installation identity or identifiers do not match the graph host",
+    "invalid owner public key",
+    "invalid bootstrap credential path",
+    "bootstrap requires a valid initial policy for the configured project",
     "setup outcome unknown; inspect the owner and protected credential before retrying",
     "persisted owner differs from the configured bootstrap owner",
     "a journal already exists; bootstrap requires independent empty storage",

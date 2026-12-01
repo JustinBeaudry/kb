@@ -17,6 +17,7 @@ import (
 	"time"
 
 	"github.com/JustinBeaudry/kb/server/internal/domain"
+	"github.com/JustinBeaudry/kb/server/internal/gateway"
 	"github.com/JustinBeaudry/kb/server/internal/service"
 	"golang.org/x/sys/unix"
 )
@@ -41,14 +42,18 @@ type policyInput struct {
 }
 
 var hexCredential = regexp.MustCompile(`^[0-9a-f]{64}\n$`)
-var publicKey = regexp.MustCompile(`^[0-9a-fA-F]{64}$`)
 
 func bootstrap(ctx context.Context, cfg config, run hostCommand) error {
 	if cfg.installationID != cfg.hostInstallationID || domain.ValidateIDs(cfg.installationID, cfg.ownerID, cfg.project, cfg.journalNamespace) != nil {
 		return errors.New("installation identity or identifiers do not match the graph host")
 	}
-	if !publicKey.MatchString(cfg.ownerKey) || cfg.credentialPath != filepath.Join(cfg.root, "credential") {
-		return errors.New("invalid owner public key or credential path")
+	ownerKey, err := (gateway.NostrIdentity{}).NormalizePublicKey(cfg.ownerKey)
+	if err != nil {
+		return errors.New("invalid owner public key")
+	}
+	cfg.ownerKey = ownerKey
+	if cfg.credentialPath != filepath.Join(cfg.root, "credential") {
+		return errors.New("invalid bootstrap credential path")
 	}
 	input, err := readPolicy(cfg.policy, cfg.project)
 	if err != nil {

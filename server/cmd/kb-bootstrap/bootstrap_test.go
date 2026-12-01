@@ -15,6 +15,7 @@ import (
 
 const fixturePolicy = `{"ProjectID":"sample","ExpectedRevision":"","Policy":{"Revision":"initial"}}`
 const fixturePolicyResult = `{"Revision":"initial","RawHistoryRetention":7776000000000000,"InactiveTaskRetention":2592000000000000,"BackupRetention":2592000000000000}`
+const fixtureOwnerKey = "79be667ef9dcbbac55a06295ce870b07029bfcdb2dce28d959f2815b16f81798"
 
 func testConfig(t *testing.T) config {
 	t.Helper()
@@ -22,7 +23,7 @@ func testConfig(t *testing.T) config {
 	require.NoError(t, os.Chmod(root, 0700))
 	return config{
 		installationID: "installation", hostInstallationID: "installation",
-		ownerID: "owner", ownerKey: strings.Repeat("a", 64), project: "sample",
+		ownerID: "owner", ownerKey: fixtureOwnerKey, project: "sample",
 		journalNamespace: "test",
 		policy:           []byte(fixturePolicy), root: root, credentialPath: filepath.Join(root, "credential"),
 	}
@@ -131,6 +132,15 @@ func TestBootstrapRejectsInvalidPolicyBeforeMutations(t *testing.T) {
 	host := &fakeHost{}
 	require.ErrorContains(t, bootstrap(t.Context(), cfg, host.run), "policy")
 	require.Empty(t, host.mutations)
+}
+
+func TestBootstrapRejectsInvalidOwnerPointBeforeMutations(t *testing.T) {
+	cfg := testConfig(t)
+	cfg.ownerKey = strings.Repeat("f", 64)
+	host := &fakeHost{}
+	require.ErrorContains(t, bootstrap(t.Context(), cfg, host.run), "owner public key")
+	require.Empty(t, host.mutations)
+	require.NoFileExists(t, filepath.Join(cfg.root, "state.json"))
 }
 
 func TestBootstrapRerunDoesNotRepeatMutations(t *testing.T) {
