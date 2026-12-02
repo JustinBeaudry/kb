@@ -55,7 +55,7 @@ func TestLessonsAndAttestedVerificationOnRealGraph(t *testing.T) {
 	verifierClient, err := identity.EnrollHost(t.Context(), service.EnrollInput{ClientID: "verifier", Role: domain.RoleVerifier, ProjectIDs: []string{"demo"}, Capabilities: []string{"verification:write"}})
 	require.NoError(t, err)
 	seedCapturePolicy(t, store, domain.Policy{Revision: "p1", SpoolLimitBytes: service.MaxArtifactBytes})
-	capture := service.NewCaptureService(store, evidence, jobs, objects)
+	capture := service.NewCaptureService(store, evidence, jobs, objects, auth)
 	host := service.NewHostCaptureService(store, evidence, jobs, objects, owners)
 	verifyRepo := repository.NewVerificationRepository(store)
 	pubRepo := repository.NewPublicationRepository(store)

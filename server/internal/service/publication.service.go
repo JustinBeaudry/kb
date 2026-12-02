@@ -20,7 +20,7 @@ type HostCaptureService struct {
 }
 
 func NewHostCaptureService(tx Transactor, r EvidenceRepository, j CaptureJobs, o ObjectStore, owners HostOwnerRepository) *HostCaptureService {
-	return &HostCaptureService{NewCaptureService(tx, r, j, o), owners}
+	return &HostCaptureService{NewCaptureService(tx, r, j, o, nil), owners}
 }
 func (s *HostCaptureService) owner(ctx context.Context, tx Tx) (string, error) {
 	p, err := hostOwner(ctx, tx, s.owners)

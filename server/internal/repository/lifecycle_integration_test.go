@@ -60,7 +60,7 @@ func TestLifecycleGraphDeletionAndPolicy(t *testing.T) {
 	collector, err := identity.Setup(t.Context(), domain.OwnerIdentity{ID: "owner", PublicKey: "79be667ef9dcbbac55a06295ce870b07029bfcdb2dce28d959f2815b16f81798"}, service.EnrollInput{ClientID: "collector", Role: domain.RoleCollector, ProjectIDs: []string{"demo", "other"}, Capabilities: []string{"artifacts:write"}})
 	require.NoError(t, err)
 	seedCapturePolicy(t, store, domain.Policy{Revision: "p1", SpoolLimitBytes: service.MaxArtifactBytes})
-	capture := service.NewCaptureService(store, evidence, jobs, objects)
+	capture := service.NewCaptureService(store, evidence, jobs, objects, repository.NewRetrievalRepository(store))
 	upload := func(locator string) domain.Artifact {
 		t.Helper()
 		text := "PRIVATE deletion original"
@@ -156,7 +156,7 @@ func TestPolicyUpdateCASAndEligibility(t *testing.T) {
 	require.NoError(t, err)
 	p1 := domain.Policy{Revision: "p1", SpoolLimitBytes: service.MaxArtifactBytes}
 	seedCapturePolicy(t, store, p1)
-	capture := service.NewCaptureService(store, evidence, jobs, objects)
+	capture := service.NewCaptureService(store, evidence, jobs, objects, repository.NewRetrievalRepository(store))
 	text := "retained policy original"
 	a, err := capture.Stage(t.Context(), collector.Principal, service.ArtifactInput{Scope: domain.Scope{ProjectID: "demo"}, Digest: service.TokenDigest(text), Bytes: int64(len(text)), PolicyRevision: "p1", SourceLocator: "source", SourcePath: "source.txt"}, strings.NewReader(text))
 	require.NoError(t, err)
@@ -246,7 +246,7 @@ func TestCrashAndRestoreReplaysIndependentJournalBeforeReadiness(t *testing.T) {
 	require.NoError(t, err)
 	require.NoError(t, lifecycle.Recover(t.Context()))
 	seedCapturePolicy(t, store, domain.Policy{Revision: "p1", SpoolLimitBytes: service.MaxArtifactBytes})
-	capture := service.NewCaptureService(store, evidence, jobs, objects)
+	capture := service.NewCaptureService(store, evidence, jobs, objects, repository.NewRetrievalRepository(store))
 	for _, after := range []bool{false, true} {
 		name := map[bool]string{false: "crash before journal append", true: "unknown append outcome and older graph restore"}[after]
 		t.Run(name, func(t *testing.T) {
@@ -323,7 +323,7 @@ func TestLifecycleRetentionBoundariesPinsAndTaskResurrection(t *testing.T) {
 		require.NoError(t, err)
 		assert.Equal(t, 90*24*time.Hour, p.RawHistoryRetention)
 	}
-	capture := service.NewCaptureService(store, evidence, jobs, objects)
+	capture := service.NewCaptureService(store, evidence, jobs, objects, repository.NewRetrievalRepository(store))
 	upload := func(project, text string) domain.Artifact {
 		t.Helper()
 		a, err := capture.Stage(t.Context(), collector.Principal, service.ArtifactInput{Scope: domain.Scope{ProjectID: project}, Digest: service.TokenDigest(text), Bytes: int64(len(text)), PolicyRevision: "p1", SourceLocator: "source-" + service.TokenDigest(text), SourcePath: "source.txt"}, strings.NewReader(text))

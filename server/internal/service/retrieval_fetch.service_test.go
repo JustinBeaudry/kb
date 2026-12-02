@@ -770,3 +770,31 @@ func TestFetchCitationRevisionChangesDuringRead(t *testing.T) {
 	assert.ErrorIs(t, err, domain.ErrStale)
 	assert.Empty(t, got.Chunks)
 }
+
+func TestEvidencePassageSizingMeasuresOnlyCandidatesInsideWireBudget(t *testing.T) {
+	// A full-size ordinary capture can contain both multibyte text and JSON escapes.
+	source := bytes.Repeat([]byte("😀<&\"x"), int(MaxArtifactBytes)/8)
+	require.Equal(t, int(MaxArtifactBytes), len(source))
+	const budget = domain.EvidenceBudget
+	var largest int64
+	result, err := fitEvidencePassage(source, 0, int64(len(source)), budget, func(cut int64) domain.RetrievalResult {
+		largest = max(largest, cut)
+		return domain.RetrievalResult{Chunks: []domain.EvidenceChunk{{Text: string(source[:cut])}}}
+	})
+	require.NoError(t, err)
+	require.NotEmpty(t, result.Chunks[0].Text)
+	assert.True(t, utf8.ValidString(result.Chunks[0].Text))
+	assert.LessOrEqual(t, largest, int64(budget), "a trial must never encode more source bytes than can fit on the wire")
+	assert.LessOrEqual(t, wireLen(t, result), budget)
+}
+
+func TestEvidencePassageCanFitOnlyFirstMultibyteRune(t *testing.T) {
+	source := []byte("😀" + strings.Repeat("<", 816))
+	build := func(cut int64) domain.RetrievalResult {
+		return domain.RetrievalResult{Chunks: []domain.EvidenceChunk{{Text: string(source[:cut])}}}
+	}
+	budget := wireLen(t, build(4))
+	got, err := fitEvidencePassage(source, 0, int64(len(source)), budget, build)
+	require.NoError(t, err)
+	assert.Equal(t, "😀", got.Chunks[0].Text)
+}

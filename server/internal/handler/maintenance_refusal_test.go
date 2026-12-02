@@ -41,10 +41,15 @@ func TestRefusedPublicRequestGetsMaintenanceProblem(t *testing.T) {
 	assert.Zero(t, a.finished.Load())
 }
 
-func TestRefuseAPIMaintenanceToleratesNilLogger(t *testing.T) {
-	response := httptest.NewRecorder()
-	RefuseAPIMaintenance(nil).ServeHTTP(response, httptest.NewRequest(http.MethodGet, "/v1/memories", nil))
-	assert.Equal(t, http.StatusServiceUnavailable, response.Code)
+func TestStartupRefusalsPreventCachingBeforeTheRuntimeIsReady(t *testing.T) {
+	for _, path := range []string{"/v1/status", "/mcp"} {
+		t.Run(path, func(t *testing.T) {
+			response := httptest.NewRecorder()
+			RefuseAPIMaintenance(nil).ServeHTTP(response, httptest.NewRequest(http.MethodGet, path, nil))
+			assert.Equal(t, http.StatusServiceUnavailable, response.Code)
+			assert.Equal(t, "no-store", response.Result().Header.Get("Cache-Control"))
+		})
+	}
 }
 
 func TestIsPublicAPIPath(t *testing.T) {

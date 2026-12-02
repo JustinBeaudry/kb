@@ -277,12 +277,24 @@ func TestOAuthGrantsRealGraph(t *testing.T) {
 	require.Len(t, expired, 1)
 	assert.Equal(t, "og_1", expired[0].ID)
 
+	// Keep a second grant's used marker to verify cleanup only removes matching records.
+	memoryMutation(t, store, `CREATE (:OAuthUsedRefresh {digest:'other-used',grantID:'other-grant'})`, nil)
 	require.NoError(t, within(func(ctx context.Context, tx domain.Tx) error { return repo.DeleteGrant(ctx, tx, "og_1") }))
 	require.NoError(t, within(func(ctx context.Context, tx domain.Tx) error { return repo.DeleteGrant(ctx, tx, "og_1") }), "deleting is idempotent")
 	_, err = byRefresh("r2")
 	assert.ErrorIs(t, err, domain.ErrForbidden)
 	_, err = byRefresh("r1")
 	assert.ErrorIs(t, err, domain.ErrForbidden, "used digests go with their grant")
+	require.NoError(t, within(func(ctx context.Context, tx domain.Tx) error {
+		native, err := store.Unwrap(tx)
+		require.NoError(t, err)
+		res, err := native.Run(ctx, "MATCH (u:OAuthUsedRefresh) RETURN collect(u.digest)", nil)
+		require.NoError(t, err)
+		row, err := res.Single(ctx)
+		require.NoError(t, err)
+		assert.Equal(t, []any{"other-used"}, row.Values[0])
+		return nil
+	}))
 
 	// An access token client carries the resource it is bound to.
 	expires := at.Add(time.Hour)

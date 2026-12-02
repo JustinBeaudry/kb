@@ -158,7 +158,7 @@ func TestRuntimeSnapshotRealGraphEvidenceAndRecoveryAuthority(t *testing.T) {
 	require.NoError(t, snapshot.bootstrapPrerequisites(t.Context()))
 	barrier, err := snapshot.ReconcileJournal(t.Context())
 	require.NoError(t, err)
-	capture := service.NewCaptureService(snapshot.store, repository.NewEvidenceRepository(snapshot.store), jobs, objects["evidence"])
+	capture := service.NewCaptureService(snapshot.store, repository.NewEvidenceRepository(snapshot.store), jobs, objects["evidence"], repository.NewRetrievalRepository(snapshot.store))
 	source := "pinned runtime evidence"
 	artifact, err := capture.Stage(t.Context(), collector.Principal, service.ArtifactInput{Scope: domain.Scope{ProjectID: "demo"}, Digest: service.TokenDigest(source), Bytes: int64(len(source)), PolicyRevision: "runtime-policy", SourceLocator: "runtime-source", SourcePath: "runtime.txt"}, strings.NewReader(source))
 	require.NoError(t, err)
@@ -237,7 +237,7 @@ func TestRuntimeSnapshotRealGraphEvidenceAndRecoveryAuthority(t *testing.T) {
 	owners = repository.NewIdentityRepository(restored.store)
 	jobs = repository.NewJobsRepository(restored.store)
 	identity = service.NewIdentityService(restored.store, owners, gateway.NostrIdentity{})
-	capture = service.NewCaptureService(restored.store, repository.NewEvidenceRepository(restored.store), jobs, objects["fresh-evidence"])
+	capture = service.NewCaptureService(restored.store, repository.NewEvidenceRepository(restored.store), jobs, objects["fresh-evidence"], repository.NewRetrievalRepository(restored.store))
 	require.NoError(t, objects["fresh-evidence"].Delete(t.Context(), artifact.ObjectKey))
 	_, err = capture.Complete(t.Context(), collector.Principal, artifact.ID, artifact.Digest)
 	require.ErrorIs(t, err, domain.ErrIncomplete)

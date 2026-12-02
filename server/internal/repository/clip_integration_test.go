@@ -35,7 +35,7 @@ func TestClipInboxRealGraphAndS3(t *testing.T) {
 	evidence := repository.NewEvidenceRepository(store)
 	auth := repository.NewRetrievalRepository(store)
 	memoryRepo := repository.NewMemoryRepository(store)
-	capture := service.NewCaptureService(store, evidence, jobs, objects)
+	capture := service.NewCaptureService(store, evidence, jobs, objects, auth)
 	memory := service.NewMemoryService(store, memoryRepo, auth, evidence, capture)
 	inbox := service.NewClipService(store, clipsRepo, evidence, auth, capture, objects, memory)
 

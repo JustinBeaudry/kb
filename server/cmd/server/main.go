@@ -198,10 +198,10 @@ func composeRuntime(ctx context.Context, cfg platform.Config, key []byte, object
 	if err = lifecycle.Recover(ctx); err != nil {
 		return nil, err
 	}
-	capture := service.NewCaptureService(store, repository.NewEvidenceRepository(store), repository.NewJobsRepository(store), objects)
 	retrievalRepo := repository.NewRetrievalRepository(store)
 	checkpointRepo := repository.NewCheckpointRepository(store)
 	evidenceRepo := repository.NewEvidenceRepository(store)
+	capture := service.NewCaptureService(store, evidenceRepo, repository.NewJobsRepository(store), objects, retrievalRepo)
 	checkpoints := service.NewCheckpointService(store, checkpointRepo, retrievalRepo)
 	memory := service.NewMemoryService(store, repository.NewMemoryRepository(store), retrievalRepo, evidenceRepo, capture)
 	retrieval, err := service.NewRetrievalService(store, retrievalRepo, checkpointRepo, evidenceRepo, objects, key)

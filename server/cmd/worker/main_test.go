@@ -129,7 +129,7 @@ func TestWorkerCompositionGracefulStop(t *testing.T) {
 		lifecycle := service.NewLifecycleService(store, repository.NewLifecycleRepository(store), owners, jobsRepo, objects, journal, time.Now)
 		_, err = lifecycle.UpdatePolicyHost(t.Context(), "demo", "", domain.Policy{Revision: "p1", SpoolLimitBytes: service.MaxArtifactBytes})
 		require.NoError(t, err)
-		capture := service.NewCaptureService(store, repository.NewEvidenceRepository(store), jobsRepo, objects)
+		capture := service.NewCaptureService(store, repository.NewEvidenceRepository(store), jobsRepo, objects, repository.NewRetrievalRepository(store))
 		text := "synthetic worker purge evidence"
 		artifact, err := capture.Stage(t.Context(), credential.Principal, service.ArtifactInput{Scope: domain.Scope{ProjectID: "demo", TaskID: "task", SessionID: "session"}, Digest: service.TokenDigest(text), Bytes: int64(len(text)), PolicyRevision: "p1", SourceLocator: "worker-fixture", SourcePath: "fixture.txt"}, strings.NewReader(text))
 		require.NoError(t, err)

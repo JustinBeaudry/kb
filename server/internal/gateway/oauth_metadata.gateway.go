@@ -114,26 +114,69 @@ func (f *ClientMetadataFetcher) FetchClientMetadata(ctx context.Context, clientI
 	return body, cacheLifetime(resp.Header), nil
 }
 
-// cacheLifetime reads max-age from every Cache-Control field. no-store and
-// no-cache ask for no reuse and win over any max-age; the caller still bounds
-// the lifetime below to keep fetches rare.
+// cacheLifetime translates the publisher's cache directives into remaining
+// reuse time. Missing max-age gets a five-minute default. Conflicting or
+// malformed freshness information is treated as stale (RFC 9111 §4.2.1).
 func cacheLifetime(h http.Header) time.Duration {
-	lifetime := time.Duration(0)
-	for _, directive := range strings.Split(strings.Join(h.Values("Cache-Control"), ","), ",") {
-		name, value, _ := strings.Cut(strings.TrimSpace(directive), "=")
-		switch strings.ToLower(name) {
-		case "no-store", "no-cache":
-			return time.Nanosecond
-		case "max-age":
-			if seconds, err := strconv.ParseInt(strings.Trim(value, `"`), 10, 64); err == nil && seconds >= 0 {
-				lifetime = time.Duration(min(seconds, int64(365*24*time.Hour/time.Second))) * time.Second
-				if lifetime == 0 {
-					lifetime = time.Nanosecond
+	lifetime := 5 * time.Minute
+	foundMaxAge := false
+	for _, field := range h.Values("Cache-Control") {
+		for directive := range strings.SplitSeq(field, ",") {
+			name, value, _ := strings.Cut(strings.TrimSpace(directive), "=")
+			switch strings.ToLower(strings.TrimSpace(name)) {
+			case "no-store", "no-cache":
+				return 0
+			case "max-age":
+				if foundMaxAge {
+					return 0
+				}
+				foundMaxAge = true
+				value = strings.TrimSpace(value)
+				if len(value) >= 2 && value[0] == '"' && value[len(value)-1] == '"' {
+					value = value[1 : len(value)-1]
+				}
+				var valid bool
+				lifetime, valid = metadataDeltaSeconds(value)
+				if !valid {
+					return 0
+				}
+			default:
+				// A comma inside an extension's quoted value isn't a
+				// directive boundary. Avoid inferring a TTL in that case.
+				if strings.Count(directive, `"`)%2 != 0 {
+					return 0
 				}
 			}
 		}
 	}
+	if age := h.Values("Age"); len(age) > 0 {
+		elapsed, valid := metadataDeltaSeconds(strings.TrimSpace(age[0]))
+		if len(age) != 1 || !valid {
+			return 0
+		}
+		return max(0, lifetime-elapsed)
+	}
 	return lifetime
+}
+
+// metadataDeltaSeconds accepts RFC 9111's decimal digits and saturates huge
+// positive values at the gateway's one-year bound before duration arithmetic.
+func metadataDeltaSeconds(value string) (time.Duration, bool) {
+	if value == "" {
+		return 0, false
+	}
+	for i := range len(value) {
+		if value[i] < '0' || value[i] > '9' {
+			return 0, false
+		}
+	}
+	const limit = 365 * 24 * time.Hour
+	seconds, err := strconv.ParseInt(value, 10, 64)
+	if err != nil || seconds >= int64(limit/time.Second) {
+		// After digit validation the only possible parse error is overflow.
+		return limit, true
+	}
+	return time.Duration(seconds) * time.Second, true
 }
 
 var nonPublicPrefixes = func() []netip.Prefix {

@@ -779,23 +779,34 @@ func (s *RetrievalService) FetchEvidence(ctx context.Context, p domain.Principal
 		}
 		return passageResult(artifact, before.client, before.ref, r.Mode, domain.Passage{StartByte: spanStart, EndByte: cut, SourceBytes: int64(len(data))}, string(data[spanStart:cut]), continuation)
 	}
+	return fitEvidencePassage(data, spanStart, end, r.BudgetBytes, build)
+}
+
+func fitEvidencePassage(data []byte, spanStart, end int64, budget int, build func(int64) domain.RetrievalResult) (domain.RetrievalResult, error) {
 	fits := func(v domain.RetrievalResult) bool {
 		wire, e := domain.RetrievalWire(v)
-		return e == nil && len(wire)+1 <= r.BudgetBytes
+		return e == nil && len(wire)+1 <= budget
 	}
-	if whole := build(end); fits(whole) {
-		return whole, nil
+	// JSON encoding cannot shorten valid UTF-8. A larger span cannot fit even
+	// before the envelope, escaping, and signed continuation are counted.
+	maxCut := spanStart + int64(budget)
+	if end <= maxCut {
+		if whole := build(end); fits(whole) {
+			return whole, nil
+		}
 	}
-	// Largest rune-aligned cut that fits with its own signed continuation.
+	// Search only nonempty, rune-aligned prefixes. A midpoint inside the
+	// first rune must not rule out returning that rune by itself.
+	_, firstRuneBytes := utf8.DecodeRune(data[spanStart:end])
 	best := spanStart
-	lo, hi := spanStart+1, end-1
+	lo, hi := spanStart+int64(firstRuneBytes), min(end-1, maxCut)
 	for lo <= hi {
 		mid := lo + (hi-lo)/2
 		cut := mid
 		for cut > spanStart && !utf8.RuneStart(data[cut]) {
 			cut--
 		}
-		if cut > spanStart && fits(build(cut)) {
+		if fits(build(cut)) {
 			best = max(best, cut)
 			lo = mid + 1
 		} else {

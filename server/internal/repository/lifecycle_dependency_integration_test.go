@@ -43,7 +43,7 @@ func TestLifecycleDeletionScrubsUnpublishedTransitiveDependentsAfterJournalRepla
 		_, err := lifecycle.UpdatePolicyHost(t.Context(), project, "", domain.Policy{Revision: "p1", SpoolLimitBytes: service.MaxArtifactBytes})
 		require.NoError(t, err)
 	}
-	capture := service.NewCaptureService(store, evidence, jobs, objects)
+	capture := service.NewCaptureService(store, evidence, jobs, objects, auth)
 	memory := service.NewMemoryService(store, repository.NewMemoryRepository(store), auth, evidence, capture)
 	supportScope := domain.Scope{ProjectID: "demo", TaskID: "dependency-support-task", SessionID: "dependency-support-session"}
 	text := "PRIVATE support prefix; approved excerpt; PRIVATE support suffix"

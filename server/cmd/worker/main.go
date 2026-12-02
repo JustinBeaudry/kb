@@ -249,7 +249,7 @@ func runCapture(parent context.Context, logger *slog.Logger, opts captureOptions
 	}
 	startupFinished = true
 	health.Ready(service.NewHealthService(admission, store, objects, journal, 5*time.Second, mc.InstanceID))
-	capture := service.NewCaptureService(store, repo, jobsRepo, objects)
+	capture := service.NewCaptureService(store, repo, jobsRepo, objects, repository.NewRetrievalRepository(store))
 	handlers := map[string]platform.RunJob{"capture.reconcile": func(ctx context.Context, job domain.Job, lease domain.Lease) error {
 		return capture.Reconcile(ctx, job, lease, jobs)
 	}, "lifecycle.purge": func(ctx context.Context, job domain.Job, lease domain.Lease) error {

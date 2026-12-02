@@ -129,23 +129,44 @@ func TestPublicAddressExcludesInternalAndSpecialRanges(t *testing.T) {
 }
 
 func TestCacheLifetimeReadsMaxAgeAndRefusals(t *testing.T) {
-	for header, want := range map[string]time.Duration{
-		"":                       0,
-		"max-age=300":            5 * time.Minute,
-		"public, Max-Age=60":     time.Minute,
-		`max-age="120"`:          2 * time.Minute,
-		"max-age=0":              time.Nanosecond,
-		"no-store":               time.Nanosecond,
-		"max-age=600, no-cache":  time.Nanosecond,
-		"max-age=-5":             0,
-		"max-age=99999999999999": 365 * 24 * time.Hour,
+	huge := strings.Repeat("9", 80)
+	for _, tc := range []struct {
+		name   string
+		values []string
+		age    string
+		want   time.Duration
+	}{
+		{"no lifetime", nil, "", 5 * time.Minute},
+		{"short lifetime", []string{"public, Max-Age=5"}, "", 5 * time.Second},
+		{"quoted lifetime", []string{`max-age="120"`}, "", 2 * time.Minute},
+		{"zero", []string{"max-age=0"}, "", 0},
+		{"no store", []string{"no-store"}, "", 0},
+		{"no cache", []string{"max-age=600, no-cache"}, "", 0},
+		{"repeated fields", []string{"max-age=86400", "no-store"}, "", 0},
+		{"no cache first", []string{"no-cache", "max-age=60"}, "", 0},
+		{"invalid age", []string{"max-age=-5"}, "", 0},
+		{"conflicting ages", []string{"max-age=5", "max-age=60"}, "", 0},
+		{"intermediary age", []string{"max-age=10"}, "7", 3 * time.Second},
+		{"already stale", []string{"max-age=5"}, "9", 0},
+		{"large integer", []string{"max-age=99999999999999"}, "", 365 * 24 * time.Hour},
+		{"max age exceeds integer range", []string{"max-age=" + huge}, "3", 365*24*time.Hour - 3*time.Second},
+		{"age exceeds integer range", []string{"max-age=100"}, huge, 0},
+		{"both exceed integer range", []string{"max-age=" + huge}, huge, 0},
+		{"max age with a sign", []string{"max-age=+5"}, "", 0},
+		{"age with a sign", []string{"max-age=10"}, "+5", 0},
+		{"max age with trailing text after huge integer", []string{"max-age=" + huge + "x"}, "", 0},
+		{"age with trailing text", []string{"max-age=10"}, "5x", 0},
+		{"leading zeroes", []string{"max-age=00010"}, "00003", 7 * time.Second},
 	} {
-		h := http.Header{}
-		h.Set("Cache-Control", header)
-		assert.Equal(t, want, cacheLifetime(h), header)
+		t.Run(tc.name, func(t *testing.T) {
+			h := http.Header{}
+			for _, value := range tc.values {
+				h.Add("Cache-Control", value)
+			}
+			if tc.age != "" {
+				h.Set("Age", tc.age)
+			}
+			assert.Equal(t, tc.want, cacheLifetime(h))
+		})
 	}
-	h := http.Header{}
-	h.Add("Cache-Control", "max-age=86400")
-	h.Add("Cache-Control", "no-store")
-	assert.Equal(t, time.Nanosecond, cacheLifetime(h), "every Cache-Control field counts")
 }

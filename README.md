@@ -21,23 +21,29 @@ service lets authorized AI clients share knowledge across tools.
 
 ## Get started locally
 
-Install [Bun](https://bun.sh), then clone and initialize KB.
+Install [Bun](https://bun.sh). The commands below create your personal vault in
+`~/kb` by default and reuse it if it’s already a KB vault. If that path holds
+a source checkout or another non-vault directory with files, run
+`export KB_VAULT="$HOME/vaults/kb"` first to choose a separate location.
+If you already cloned the repository, start at `bun install` in the clone root.
 
 ```sh
-git clone https://github.com/JustinBeaudry/kb.git
-cd kb
+git clone https://github.com/JustinBeaudry/kb.git kb-tools
+cd kb-tools
 bun install --frozen-lockfile
+export KB_VAULT="${KB_VAULT:-$HOME/kb}"
 bun run src/cli.ts init
 bun run src/cli.ts doctor
 ```
 
-The examples below use `kb` as shorthand for `bun run /path/to/kb/src/cli.ts`
+The examples below use `kb` as shorthand for `bun run /path/to/kb-tools/src/cli.ts`
 when running from source. The [release page](https://github.com/JustinBeaudry/kb/releases)
 lists standalone binaries when available.
 
-`kb init` defaults to `~/kb` if no vault path is configured and is safe to
-rerun. Use `kb init --vault-path DIR` to create a vault elsewhere, then set
-`KB_VAULT` for the tools that use it.
+Set `KB_VAULT` in each tool or shell that should use your vault. When you run
+the CLI from the clone root with `KB_VAULT` unset, its `.kb` file selects the
+bundled `knowledge/` vault.
+You can safely rerun `kb init` on an existing KB vault.
 
 Give your agent the [KB skill](skills/kb/SKILL.md) and the path to your vault.
 An agent with shell and file access can use the CLI directly. For
@@ -101,6 +107,7 @@ bun run lint
 bun run test
 ```
 
+For server changes, run the [Go checks and Docker restore tests](docs/runbooks/deployment.md#release-and-local-qualification).
 Run `bun run eval` for the [CLI evaluations](evals/README.md). Use `kb uninstall`
 for plugin-removal instructions. Your Markdown vault is preserved.
 

@@ -42,7 +42,7 @@ func TestOAuthScriptedClientRealGraph(t *testing.T) {
 	checkpoints := repository.NewCheckpointRepository(store)
 	retrieval, err := service.NewRetrievalService(store, retrievalRepo, checkpoints, evidence, objects, bytes.Repeat([]byte{7}, 32))
 	require.NoError(t, err)
-	capture := service.NewCaptureService(store, evidence, jobs, objects)
+	capture := service.NewCaptureService(store, evidence, jobs, objects, retrievalRepo)
 	memory := service.NewMemoryService(store, repository.NewMemoryRepository(store), retrievalRepo, evidence, capture)
 	api, err := handler.NewServer(identity, capture, service.NewCheckpointService(store, checkpoints, retrievalRepo), memory, retrieval, service.NewPolicyService(store, evidence, retrievalRepo), service.NewStatusService(store, retrievalRepo), nil, logger, handler.WithRemoteMCP())
 	require.NoError(t, err)

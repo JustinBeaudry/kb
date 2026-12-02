@@ -36,7 +36,7 @@ func TestFirstCandidateHTTPMatchesCompiledFixture(t *testing.T) {
 	evidence := repository.NewEvidenceRepository(store)
 	auth := repository.NewRetrievalRepository(store)
 	checkpoints := repository.NewCheckpointRepository(store)
-	capture := service.NewCaptureService(store, evidence, jobs, objects)
+	capture := service.NewCaptureService(store, evidence, jobs, objects, auth)
 	memory := service.NewMemoryService(store, repository.NewMemoryRepository(store), auth, evidence, capture)
 	retrieval, err := service.NewRetrievalService(store, auth, checkpoints, evidence, objects, bytes.Repeat([]byte{7}, 32))
 	require.NoError(t, err)

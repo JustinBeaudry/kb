@@ -14,15 +14,13 @@ import (
 )
 
 // OAuthClientMetadataFetcher reads a client ID metadata document. It returns
-// the body and how long the publisher allows it to be cached (zero when the
-// response gave no lifetime). Any error means the client is not recognized.
+// the body and its remaining reuse lifetime. Zero requires a new fetch for
+// each authorization. Any error means the client is not recognized.
 type OAuthClientMetadataFetcher interface {
 	FetchClientMetadata(ctx context.Context, clientID string) ([]byte, time.Duration, error)
 }
 
 const (
-	clientMetadataMinCache     = time.Minute
-	clientMetadataDefaultCache = 5 * time.Minute
 	clientMetadataMaxCache     = 24 * time.Hour
 	clientMetadataCacheEntries = 128
 )
@@ -35,10 +33,12 @@ type clientMetadata struct {
 }
 
 // clientMetadataCache holds validated documents for their allowed lifetime,
-// bounded to [1 minute, 24 hours] and to a fixed number of clients, so a flood
+// capped at 24 hours and a fixed number of clients, so a flood
 // of client IDs cannot grow it without bound.
 type clientMetadataCache struct {
 	fetcher OAuthClientMetadataFetcher
+	now     func() time.Time
+	loading map[string]chan struct{}
 	mu      sync.Mutex
 	entries map[string]clientMetadata
 }
@@ -47,7 +47,10 @@ type clientMetadataCache struct {
 // metadata document URL instead of a dynamic registration.
 func (s *OAuthService) WithClientMetadata(fetcher OAuthClientMetadataFetcher) *OAuthService {
 	if fetcher != nil {
-		s.meta = &clientMetadataCache{fetcher: fetcher, entries: map[string]clientMetadata{}}
+		s.meta = &clientMetadataCache{
+			fetcher: fetcher, now: s.now,
+			entries: make(map[string]clientMetadata), loading: make(map[string]chan struct{}),
+		}
 	}
 	return s
 }
@@ -60,7 +63,7 @@ func (s *OAuthService) metadataRegistration(ctx context.Context, clientID, redir
 	if s.meta == nil || !domain.ValidClientMetadataURL(clientID) {
 		return domain.OAuthRegistration{}, domain.ErrUnauthorized
 	}
-	meta, err := s.meta.get(ctx, clientID, now)
+	meta, err := s.meta.get(ctx, clientID)
 	if err != nil {
 		return domain.OAuthRegistration{}, err
 	}
@@ -84,13 +87,49 @@ func (s *OAuthService) metadataRegistration(ctx context.Context, clientID, redir
 	return reg, nil
 }
 
-func (c *clientMetadataCache) get(ctx context.Context, clientID string, now time.Time) (clientMetadata, error) {
-	c.mu.Lock()
-	entry, ok := c.entries[clientID]
-	c.mu.Unlock()
-	if ok && now.Before(entry.expires) {
-		return entry, nil
+func (c *clientMetadataCache) get(ctx context.Context, clientID string) (clientMetadata, error) {
+	for {
+		if err := ctx.Err(); err != nil {
+			return clientMetadata{}, err
+		}
+		c.mu.Lock()
+		now := c.now()
+		if entry, ok := c.entries[clientID]; ok && now.Before(entry.expires) {
+			c.mu.Unlock()
+			return entry, nil
+		}
+		if pending := c.loading[clientID]; pending != nil {
+			c.mu.Unlock()
+			// The publisher may forbid reuse. Check freshness again after the
+			// fetch rather than handing its result directly to waiters.
+			select {
+			case <-ctx.Done():
+				return clientMetadata{}, ctx.Err()
+			case <-pending:
+				continue
+			}
+		}
+		delete(c.entries, clientID)
+		pending := make(chan struct{})
+		c.loading[clientID] = pending
+		c.mu.Unlock()
+
+		meta, err := c.fetch(ctx, clientID, now)
+		c.mu.Lock()
+		if err == nil && c.now().Before(meta.expires) {
+			if len(c.entries) >= clientMetadataCacheEntries {
+				c.evict(c.now())
+			}
+			c.entries[clientID] = meta
+		}
+		delete(c.loading, clientID)
+		close(pending)
+		c.mu.Unlock()
+		return meta, err
 	}
+}
+
+func (c *clientMetadataCache) fetch(ctx context.Context, clientID string, started time.Time) (clientMetadata, error) {
 	body, maxAge, err := c.fetcher.FetchClientMetadata(ctx, clientID)
 	if err != nil {
 		return clientMetadata{}, domain.ErrUnauthorized
@@ -99,16 +138,9 @@ func (c *clientMetadataCache) get(ctx context.Context, clientID string, now time
 	if err != nil {
 		return clientMetadata{}, domain.ErrUnauthorized
 	}
-	if maxAge == 0 {
-		maxAge = clientMetadataDefaultCache
+	if maxAge > 0 {
+		meta.expires = started.Add(min(maxAge, clientMetadataMaxCache))
 	}
-	meta.expires = now.Add(min(max(maxAge, clientMetadataMinCache), clientMetadataMaxCache))
-	c.mu.Lock()
-	defer c.mu.Unlock()
-	if _, present := c.entries[clientID]; !present && len(c.entries) >= clientMetadataCacheEntries {
-		c.evict(now)
-	}
-	c.entries[clientID] = meta
 	return meta, nil
 }
 
