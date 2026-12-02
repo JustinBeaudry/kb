@@ -129,6 +129,7 @@ func TestPublicAddressExcludesInternalAndSpecialRanges(t *testing.T) {
 }
 
 func TestCacheLifetimeReadsMaxAgeAndRefusals(t *testing.T) {
+	huge := strings.Repeat("9", 80)
 	for _, tc := range []struct {
 		name   string
 		values []string
@@ -148,6 +149,14 @@ func TestCacheLifetimeReadsMaxAgeAndRefusals(t *testing.T) {
 		{"intermediary age", []string{"max-age=10"}, "7", 3 * time.Second},
 		{"already stale", []string{"max-age=5"}, "9", 0},
 		{"large integer", []string{"max-age=99999999999999"}, "", 365 * 24 * time.Hour},
+		{"max age exceeds integer range", []string{"max-age=" + huge}, "3", 365*24*time.Hour - 3*time.Second},
+		{"age exceeds integer range", []string{"max-age=100"}, huge, 0},
+		{"both exceed integer range", []string{"max-age=" + huge}, huge, 0},
+		{"max age with a sign", []string{"max-age=+5"}, "", 0},
+		{"age with a sign", []string{"max-age=10"}, "+5", 0},
+		{"max age with trailing text after huge integer", []string{"max-age=" + huge + "x"}, "", 0},
+		{"age with trailing text", []string{"max-age=10"}, "5x", 0},
+		{"leading zeroes", []string{"max-age=00010"}, "00003", 7 * time.Second},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			h := http.Header{}

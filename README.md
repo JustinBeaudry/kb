@@ -21,7 +21,11 @@ service lets authorized AI clients share knowledge across tools.
 
 ## Get started locally
 
-Install [Bun](https://bun.sh), then create your personal vault. The commands below use `~/kb` unless you already set `KB_VAULT`.
+Install [Bun](https://bun.sh). The commands below create your personal vault in
+`~/kb` by default and reuse it if it’s already a KB vault. If that path holds
+a source checkout or another non-vault directory with files, run
+`export KB_VAULT="$HOME/vaults/kb"` first to choose a separate location.
+If you already cloned the repository, start at `bun install` in the clone root.
 
 ```sh
 git clone https://github.com/JustinBeaudry/kb.git kb-tools
@@ -32,12 +36,13 @@ bun run src/cli.ts init
 bun run src/cli.ts doctor
 ```
 
-The examples below use `kb` as shorthand for `bun run /path/to/kb/src/cli.ts`
+The examples below use `kb` as shorthand for `bun run /path/to/kb-tools/src/cli.ts`
 when running from source. The [release page](https://github.com/JustinBeaudry/kb/releases)
 lists standalone binaries when available.
 
-Set `KB_VAULT` in each tool or shell that should use your vault. From inside
-the clone, an unset `KB_VAULT` selects the repository’s bundled `knowledge/` vault.
+Set `KB_VAULT` in each tool or shell that should use your vault. When you run
+the CLI from the clone root with `KB_VAULT` unset, its `.kb` file selects the
+bundled `knowledge/` vault.
 You can safely rerun `kb init` on an existing KB vault.
 
 Give your agent the [KB skill](skills/kb/SKILL.md) and point it to `KB.md` in

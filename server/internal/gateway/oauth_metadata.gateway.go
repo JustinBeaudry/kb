@@ -135,11 +135,11 @@ func cacheLifetime(h http.Header) time.Duration {
 				if len(value) >= 2 && value[0] == '"' && value[len(value)-1] == '"' {
 					value = value[1 : len(value)-1]
 				}
-				seconds, err := strconv.ParseUint(value, 10, 64)
-				if err != nil {
+				var valid bool
+				lifetime, valid = metadataDeltaSeconds(value)
+				if !valid {
 					return 0
 				}
-				lifetime = time.Duration(min(seconds, 365*24*60*60)) * time.Second
 			default:
 				// A comma inside an extension's quoted value isn't a
 				// directive boundary. Avoid inferring a TTL in that case.
@@ -150,13 +150,33 @@ func cacheLifetime(h http.Header) time.Duration {
 		}
 	}
 	if age := h.Values("Age"); len(age) > 0 {
-		seconds, err := strconv.ParseUint(strings.TrimSpace(age[0]), 10, 64)
-		if len(age) != 1 || err != nil || seconds >= uint64(lifetime/time.Second) {
+		elapsed, valid := metadataDeltaSeconds(strings.TrimSpace(age[0]))
+		if len(age) != 1 || !valid {
 			return 0
 		}
-		lifetime -= time.Duration(seconds) * time.Second
+		return max(0, lifetime-elapsed)
 	}
 	return lifetime
+}
+
+// metadataDeltaSeconds accepts RFC 9111's decimal digits and saturates huge
+// positive values at the gateway's one-year bound before duration arithmetic.
+func metadataDeltaSeconds(value string) (time.Duration, bool) {
+	if value == "" {
+		return 0, false
+	}
+	for i := range len(value) {
+		if value[i] < '0' || value[i] > '9' {
+			return 0, false
+		}
+	}
+	const limit = 365 * 24 * time.Hour
+	seconds, err := strconv.ParseInt(value, 10, 64)
+	if err != nil || seconds >= int64(limit/time.Second) {
+		// After digit validation the only possible parse error is overflow.
+		return limit, true
+	}
+	return time.Duration(seconds) * time.Second, true
 }
 
 var nonPublicPrefixes = func() []netip.Prefix {
