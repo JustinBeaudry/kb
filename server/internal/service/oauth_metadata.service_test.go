@@ -3,7 +3,9 @@ package service
 import (
 	"context"
 	"errors"
+	"sync/atomic"
 	"testing"
+	"testing/synctest"
 	"time"
 
 	"github.com/JustinBeaudry/kb/server/internal/domain"
@@ -43,7 +45,7 @@ func metadataInput(f *oauthFlow) OAuthAuthorizeInput {
 }
 
 func TestOAuthAuthorizeAcceptsAClientIDMetadataDocument(t *testing.T) {
-	fetcher := &metadataFetcherFake{body: metadataDoc("")}
+	fetcher := &metadataFetcherFake{body: metadataDoc(""), maxAge: 5 * time.Minute}
 	f := newMetadataFlow(t, fetcher)
 	a, err := f.svc.Authorize(t.Context(), metadataInput(f))
 	require.NoError(t, err)
@@ -67,7 +69,7 @@ func TestOAuthAuthorizeAcceptsAClientIDMetadataDocument(t *testing.T) {
 	require.NoError(t, err)
 	assert.Equal(t, 1, fetcher.calls, "a document is reused for its default lifetime")
 
-	f.now = f.now.Add(clientMetadataDefaultCache)
+	f.now = f.now.Add(5 * time.Minute)
 	fetcher.body = `{"client_id":"` + testMetadataID + `","client_name":"App 2","redirect_uris":["https://app.example/new"]}`
 	in := metadataInput(f)
 	_, err = f.svc.Authorize(t.Context(), in)
@@ -136,31 +138,141 @@ func TestOAuthMetadataRegistrationsShareTheRegistrationCap(t *testing.T) {
 	assert.Equal(t, metadataInput(f).RedirectURI, redirect.RedirectURI)
 }
 
+func TestMetadataAuthorizationRefreshesChangedRedirects(t *testing.T) {
+	for _, tc := range []struct {
+		name   string
+		maxAge time.Duration
+	}{
+		{"no reuse", 0},
+		{"short lifetime", 4 * time.Second},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			fetcher := &metadataFetcherFake{body: metadataDoc(""), maxAge: tc.maxAge}
+			f := newMetadataFlow(t, fetcher)
+			in := metadataInput(f)
+			_, err := f.svc.Authorize(t.Context(), in)
+			require.NoError(t, err)
+			fetcher.body = `{"client_id":"` + testMetadataID + `","redirect_uris":["https://app.example/new"]}`
+			if tc.maxAge > 0 {
+				f.now = f.now.Add(tc.maxAge - time.Nanosecond)
+				in.State = "before-expiry"
+				_, err = f.svc.Authorize(t.Context(), in)
+				require.NoError(t, err)
+				require.Equal(t, 1, fetcher.calls)
+				f.now = f.now.Add(time.Nanosecond)
+			}
+			in.State = "next-authorization"
+			_, err = f.svc.Authorize(t.Context(), in)
+			assert.ErrorIs(t, err, domain.ErrUnauthorized)
+			assert.Equal(t, 2, fetcher.calls)
+			in.RedirectURI = "https://app.example/new"
+			_, err = f.svc.Authorize(t.Context(), in)
+			require.NoError(t, err)
+			if tc.maxAge == 0 {
+				assert.Empty(t, f.svc.meta.entries)
+				assert.Equal(t, 3, fetcher.calls)
+			}
+		})
+	}
+}
+
 func TestClientMetadataCacheHonorsBoundedLifetimesAndSize(t *testing.T) {
 	now := time.Date(2026, 11, 28, 9, 0, 0, 0, time.UTC)
-	fetcher := &metadataFetcherFake{body: metadataDoc(""), maxAge: time.Nanosecond}
-	c := &clientMetadataCache{fetcher: fetcher, entries: map[string]clientMetadata{}}
-	_, err := c.get(t.Context(), testMetadataID, now)
+	fetcher := &metadataFetcherFake{body: metadataDoc(""), maxAge: 30 * 24 * time.Hour}
+	svc := newOAuthFlow(t).svc
+	svc.now = func() time.Time { return now }
+	c := svc.WithClientMetadata(fetcher).meta
+	_, err := c.get(t.Context(), testMetadataID)
 	require.NoError(t, err)
-	_, err = c.get(t.Context(), testMetadataID, now.Add(clientMetadataMinCache-time.Second))
-	require.NoError(t, err)
-	assert.Equal(t, 1, fetcher.calls, "no-store is still reused for the minimum lifetime, so a client cannot make kb fetch on every request")
-
-	fetcher.maxAge = 30 * 24 * time.Hour
-	_, err = c.get(t.Context(), testMetadataID, now.Add(clientMetadataMinCache))
-	require.NoError(t, err)
-	assert.Equal(t, now.Add(clientMetadataMinCache+clientMetadataMaxCache), c.entries[testMetadataID].expires, "a long max-age is capped")
+	assert.Equal(t, now.Add(24*time.Hour), c.entries[testMetadataID].expires, "a long max-age is capped")
 
 	c.entries = map[string]clientMetadata{}
 	for i := range clientMetadataCacheEntries {
 		c.entries[time.Duration(i).String()] = clientMetadata{expires: now.Add(time.Hour + time.Duration(i))}
 	}
-	fetcher.maxAge = 0
-	_, err = c.get(t.Context(), testMetadataID, now)
+	_, err = c.get(t.Context(), testMetadataID)
 	require.NoError(t, err)
 	assert.Len(t, c.entries, clientMetadataCacheEntries, "a full cache drops the entry closest to expiry")
 	_, kept := c.entries["0s"]
 	assert.False(t, kept)
+}
+
+type metadataFetchFunc func(context.Context, string) ([]byte, time.Duration, error)
+
+func (f metadataFetchFunc) FetchClientMetadata(ctx context.Context, id string) ([]byte, time.Duration, error) {
+	return f(ctx, id)
+}
+
+func TestOverlappingClientMetadataReadsObserveCurrentRedirects(t *testing.T) {
+	for _, tc := range []struct {
+		name         string
+		firstTTL     time.Duration
+		nextTTL      time.Duration
+		totalFetches int32
+	}{
+		{"expired first response then no store", time.Second, 0, 3},
+		{"no store then cacheable response", 0, time.Minute, 2},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			synctest.Test(t, func(t *testing.T) {
+				var calls atomic.Int32
+				release := make(chan struct{})
+				fetch := metadataFetchFunc(func(_ context.Context, id string) ([]byte, time.Duration, error) {
+					if id != testMetadataID {
+						return []byte(`{"client_id":"` + id + `","redirect_uris":["https://other.example/cb"]}`), time.Minute, nil
+					}
+					if calls.Add(1) == 1 {
+						<-release
+						return []byte(metadataDoc("")), tc.firstTTL, nil
+					}
+					return []byte(`{"client_id":"` + id + `","redirect_uris":["https://app.example/new"]}`), tc.nextTTL, nil
+				})
+				svc := newOAuthFlow(t).svc
+				svc.now = time.Now
+				cache := svc.WithClientMetadata(fetch).meta
+				type result struct {
+					doc clientMetadata
+					err error
+				}
+				read := func(ctx context.Context, id string) <-chan result {
+					ch := make(chan result, 1)
+					go func() {
+						doc, err := cache.get(ctx, id)
+						ch <- result{doc, err}
+					}()
+					return ch
+				}
+				first := read(t.Context(), testMetadataID)
+				synctest.Wait()
+				next := read(t.Context(), testMetadataID)
+				ctx, cancel := context.WithCancel(t.Context())
+				waiter := read(ctx, testMetadataID)
+				other := read(t.Context(), "https://other.example/metadata.json")
+				synctest.Wait()
+				cancel()
+				synctest.Wait()
+				canceled := len(waiter) == 1
+				otherReady := len(other) == 1
+				beforeRelease := calls.Load()
+				time.Sleep(2 * time.Second)
+				close(release)
+				assert.NoError(t, (<-first).err)
+				second := <-next
+				assert.NoError(t, second.err)
+				assert.Equal(t, []string{"https://app.example/new"}, second.doc.redirectURIs)
+				assert.True(t, canceled, "a canceled waiter can return while the fetch is running")
+				assert.ErrorIs(t, (<-waiter).err, context.Canceled)
+				assert.True(t, otherReady, "different clients can fetch concurrently")
+				assert.NoError(t, (<-other).err)
+				assert.Equal(t, int32(1), beforeRelease)
+				latest := <-read(t.Context(), testMetadataID)
+				assert.NoError(t, latest.err)
+				assert.Equal(t, []string{"https://app.example/new"}, latest.doc.redirectURIs)
+				assert.Equal(t, tc.totalFetches, calls.Load())
+				assert.Empty(t, cache.loading, "completed fetches retain no per-client state")
+			})
+		})
+	}
 }
 
 // Claude's published client metadata lists jwt-bearer beside the grants kb
