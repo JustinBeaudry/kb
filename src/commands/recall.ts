@@ -18,17 +18,23 @@ function* grepFile(
   if (contents === null) return;
   const lines = contents.split("\n");
   const needleLc = needle.toLowerCase();
+  // Split overlapping context halfway between matches. Each hit keeps its
+  // own citation and ordinal, even when --offset starts on a later page.
+  const passage = (start: number, end: number) => ({
+    lineStart: start + 1,
+    lineEnd: end,
+    snippet: lines.slice(start, end).join("\n"),
+  });
+  let hit: number | undefined;
+  let start = 0;
   for (let i = 0; i < lines.length; i++) {
-    if (lines[i]!.toLowerCase().includes(needleLc)) {
-      const start = Math.max(0, i - CONTEXT_LINES);
-      const end = Math.min(lines.length - 1, i + CONTEXT_LINES);
-      yield {
-        lineStart: start + 1,
-        lineEnd: end + 1,
-        snippet: lines.slice(start, end + 1).join("\n"),
-      };
-    }
+    if (!lines[i]!.toLowerCase().includes(needleLc)) continue;
+    const boundary = hit === undefined ? 0 : Math.floor((hit + i) / 2) + 1;
+    if (hit !== undefined) yield passage(start, Math.min(hit + CONTEXT_LINES + 1, boundary));
+    start = Math.max(boundary, i - CONTEXT_LINES);
+    hit = i;
   }
+  if (hit !== undefined) yield passage(start, Math.min(hit + CONTEXT_LINES + 1, lines.length));
 }
 
 export default defineCommand({
@@ -104,7 +110,7 @@ export default defineCommand({
             trust: "curated",
             source_scope: "wiki",
             no_results: true,
-            suggestions: ["Try: kb list-topics"],
+            suggestions: ["When listing topics with kb list-topics, keep the same --vault-path if supplied."],
           }
         : { trust: "curated", source_scope: "wiki" };
 

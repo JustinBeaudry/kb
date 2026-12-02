@@ -3,7 +3,7 @@ import { existsSync } from "node:fs";
 import { DEFAULT_BUDGET } from "../lib/constants";
 import { buildEagerContext } from "../lib/inject/eager";
 import { appendInjectLog } from "../lib/inject/log";
-import { resolveInjectMode } from "../lib/inject/modes";
+import { parseInjectMode, resolveInjectMode } from "../lib/inject/modes";
 import { buildPointerPayload } from "../lib/inject/pointer";
 import { byteLength } from "../lib/bytes";
 import { buildNudgeLine } from "../lib/session-state";
@@ -155,17 +155,27 @@ async function remoteContext(profile: string, budget: number): Promise<string> {
 async function main(): Promise<void> {
   const eventName = await readHookEventName();
   resolvedEventName = eventName;
-  const vaultPath = resolveVaultPath(process.argv.slice(2));
   const parsedBudget = Number(process.env.KB_BUDGET ?? DEFAULT_BUDGET);
   const budget =
     Number.isFinite(parsedBudget) && parsedBudget > 0 ? parsedBudget : DEFAULT_BUDGET;
 
   const remoteProfile = process.env.KB_REMOTE_PROFILE;
   if (remoteProfile) {
-    emitOnce(eventName, await remoteContext(remoteProfile, Math.floor(budget)));
+    // The explicit profile opts into restore unless the user selects a quieter mode.
+    // A local vault's configuration never selects a mode for a remote project.
+    const mode = parseInjectMode(process.env.KB_INJECT_MODE);
+    if (mode === "off" || !process.env.KB_REMOTE_ENDPOINT || !process.env.KB_REMOTE_PROJECT) {
+      emitEmptyOnce(eventName);
+    } else if (mode === "lazy") {
+      const cue = "Use workspace files for current behavior. For saved decisions, query the configured remote KB project and cite its evidence.";
+      emitOnce(eventName, byteLength(cue) <= budget ? cue : "");
+    } else {
+      emitOnce(eventName, await remoteContext(remoteProfile, Math.floor(budget)));
+    }
     return;
   }
 
+  const vaultPath = resolveVaultPath(process.argv.slice(2));
   if (!existsSync(vaultPath)) {
     emitEmptyOnce(eventName);
     return;

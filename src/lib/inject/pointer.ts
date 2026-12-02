@@ -38,8 +38,9 @@ export function buildPointerPayload({ vaultPath, nudge }: PointerInput): string 
 
   const header =
     "## KB Vault\n" +
-    "Curated memory available. Do not read sessions/ or raw/ directly.\n" +
-    "Run `kb map <query>` to find knowledge; `kb recall <query>` only as plain-text fallback.";
+    "Use workspace files for current behavior. For saved decisions, use file search or a short read confined to the authorized wiki/. " +
+    "Use kb recall when scope or auditing requires the CLI. Use kb map for related headings. Cite source lines. " +
+    "Raw files and sessions require approved KB reads.";
 
   // The nudge is reserved before topic fitting: topics shrink to make room so
   // the payload keeps the POINTER_BUDGET invariant.

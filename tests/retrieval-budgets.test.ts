@@ -79,6 +79,23 @@ function makeLargeVault(): string {
 }
 
 describe("curated retrieval wire budgets", () => {
+  for (const command of ["map", "recall"]) {
+    it(`${command} keeps no-result guidance scoped to an explicitly selected vault`, async () => {
+      const defaultVault = makeVault();
+      const selectedVault = makeVault();
+      writePage(defaultVault, "delivery", ["# Delivery", "needle"]);
+      writePage(selectedVault, "routing", ["# Routing"]);
+
+      const result = await run(defaultVault, [command, "needle", "-p", selectedVault]);
+
+      const { policy, chunks } = parseEnvelope(result.stdout);
+      expect(result.exitCode).toBe(0);
+      expect(chunks).toEqual([]);
+      expect(policy.no_results).toBe(true);
+      expect(policy.suggestions?.join(" ")).toContain("--vault-path");
+    });
+  }
+
   for (const command of commandCases) {
     it(`${command.label} bounds the complete default response including JSON escaping and Unicode`, async () => {
       const vault = makeLargeVault();

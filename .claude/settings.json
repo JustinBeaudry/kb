@@ -1,6 +1,6 @@
 {
   "$schema": "https://json.schemastore.org/claude-code-settings.json",
-  "description": "KB trust boundary — best-effort deny rules for untrusted vault surfaces. Sanctioned access goes through `kb recall/get/list-topics` (curated) and `kb read-raw/read-session` (ask-gated). Bash denies enumerate common readers; the R2a self-test (hooks/security-self-test) is the regression detector for the overall boundary.",
+  "description": "KB trust boundary — best-effort deny rules for untrusted vault surfaces. Native reads require confinement to the selected curated wiki. Use the checked KB CLI for audited or unconfined access and ask-gated raw/session reads. Bash denies enumerate common readers; the R2a self-test (hooks/security-self-test) is the regression detector for the overall boundary.",
   "permissions": {
     "deny": [
       "Read(**/kb/raw/**)",

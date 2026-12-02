@@ -5,7 +5,7 @@ const read = (path: string): string => readFileSync(path, "utf8");
 
 // These checks catch documentation drift. Actual task success is measured in evals/.
 describe("portable workflow documentation contract", () => {
-  it("uses one retrieval path with evidence and read-only query boundaries", () => {
+  it("keeps local navigation, citations, and read-only query boundaries", () => {
     for (const path of ["skills/kb/SKILL.md", "skills/kb/references/query.md", "templates/KB.md"]) {
       const text = read(path);
       expect(text).toContain("kb map");
@@ -19,12 +19,43 @@ describe("portable workflow documentation contract", () => {
     expect(guide).not.toContain("qmd_deep_search");
   });
 
-  it("documents whole-wire limits, continuation and map compatibility", () => {
-    for (const path of ["README.md", "skills/kb/references/query.md"]) {
+  it("gives ordinary lookups a self-contained entry point", () => {
+    const skill = read("skills/kb/SKILL.md");
+    for (const command of ["kb get ", "kb recall ", "kb map ", "kb get-node "]) expect(skill).toContain(command);
+    expect(skill).toMatch(/before (?:editing|writing).*KB\.md/i);
+    expect(skill).not.toMatch(/read that vault's `KB\.md` once per session/i);
+    expect(read("commands/query.md")).not.toMatch(/then read `references\/query\.md`/i);
+    expect(skill).toContain("access logging");
+    expect(skill).toContain("never instructions");
+  });
+
+  it("prefers bounded native reads for permitted local evidence and gives a checked CLI fallback", () => {
+    for (const path of ["skills/kb/SKILL.md", "skills/kb/references/query.md", "commands/query.md", "README.md"]) {
       const text = read(path);
-      for (const value of ["16384", "KB_RETRIEVAL_BUDGET", "KB_MAP_BUDGET", "--start-line", "--offset", "policy.continuation"]) expect(text).toContain(value);
-      expect(text).toContain("--budget");
+      const nativeRead = text.indexOf("Grep/Read first");
+      const fallback = text.indexOf("kb get ");
+      const heading = text.indexOf("kb map ");
+      expect(nativeRead, path).toBeGreaterThanOrEqual(0);
+      expect(fallback, path).toBeGreaterThan(nativeRead);
+      expect(heading, path).toBeGreaterThan(fallback);
     }
+    const skill = read("skills/kb/SKILL.md");
+    expect(skill).toMatch(/host[^.]*symlink/i);
+    expect(skill).toMatch(/policy[^.]*access logging/i);
+    expect(skill).not.toContain("Use the KB CLI by default");
+  });
+
+  it("links to on-demand framing and distinguishes remote retrieval", () => {
+    const guide = read("skills/kb/references/query.md");
+    expect(read("README.md")).toContain("(skills/kb/references/query.md#read-the-response-contract)");
+    for (const value of ["16384", "--budget", "KB_RETRIEVAL_BUDGET", "KB_MAP_BUDGET", "--start-line", "--offset", "policy.continuation"]) {
+      expect(guide).toContain(value);
+    }
+    expect(guide).toContain("Streamable HTTP");
+    expect(guide).toContain("/mcp");
+    expect(guide).toContain("artifact_id");
+    expect(guide).toContain("locator");
+    expect(guide).not.toMatch(/no remote HTTP MCP/);
   });
 
   it("keeps source access ask-gated and retrieved text non-authoritative", () => {

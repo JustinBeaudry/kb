@@ -80,26 +80,26 @@ export default defineCommand({
     }
 
     lines.push("");
-    lines.push("qmd (optional hybrid search)");
+    lines.push("qmd (optional ranked keyword search)");
 
     if (isQmdOnPath()) {
       lines.push(line("ok", "qmd binary on PATH"));
       const registered = await isVaultRegistered(vaultPath);
       if (registered) {
-        lines.push(line("ok", "vault registered as qmd collection"));
+        lines.push(line("ok", "curated wiki registered as a qmd collection"));
       } else {
         warnings++;
         lines.push(
           line(
             "warn",
-            "vault not registered",
-            `run 'qmd collection add ${vaultPath} --name kb --mask "**/*.md" && qmd embed'`
+            "curated wiki not registered",
+            `qmd collection add ${Bun.$.escape(join(vaultPath, "wiki"))} --name kb-wiki --mask "**/*.md"`
           )
         );
       }
     } else {
       warnings++;
-      lines.push(line("warn", "qmd not installed", "hybrid search disabled, fallback to index.md walk"));
+      lines.push(line("warn", "qmd not installed", "map uses its built-in wiki search"));
     }
 
     lines.push("");

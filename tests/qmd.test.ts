@@ -1,12 +1,11 @@
 import { describe, it, expect, afterEach } from "bun:test";
 import { join } from "node:path";
 import { tmpdir } from "./fixtures/tmp";
-import { chmodSync, mkdirSync, rmSync, writeFileSync } from "node:fs";
+import { chmodSync, mkdtempSync, mkdirSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import {
   parseQmdCollectionList,
   parseQmdCollectionShow,
   parseQmdOutput,
-  qmdSearchHints,
 } from "../src/lib/qmd";
 
 const dirs: string[] = [];
@@ -35,12 +34,13 @@ function installFakeQmd(script: string): string {
 // proves the CLI process exits naturally after qmdSearchHints returns, even
 // when a timed-out qmd (or its orphaned children) holds the stdout pipe.
 async function runHints(pathDirs: string): Promise<string[] | null> {
+  mkdirSync(join(pathDirs, "wiki"), { recursive: true });
   const proc = Bun.spawn(
-    [process.execPath, "-e", 'const { qmdSearchHints } = await import("./src/lib/qmd"); process.stdout.write(JSON.stringify(await qmdSearchHints("query")));'],
+    [process.execPath, "-e", 'const { qmdSearchHints } = await import("./src/lib/qmd"); process.stdout.write(JSON.stringify(await qmdSearchHints(process.env.FIXTURE_VAULT, "query")));'],
     {
       stdout: "pipe",
       stderr: "pipe",
-      env: { ...process.env, PATH: `${pathDirs}:/usr/bin:/bin` },
+      env: { ...process.env, FIXTURE_VAULT: pathDirs, PATH: `${pathDirs}:/usr/bin:/bin` },
     }
   );
   const stdout = await new Response(proc.stdout).text();
@@ -50,30 +50,26 @@ async function runHints(pathDirs: string): Promise<string[] | null> {
 }
 
 describe("parseQmdOutput", () => {
-  it("extracts wiki-prefixed page IDs", () => {
-    expect(parseQmdOutput("0.92 wiki/foo.md some snippet\n", 5)).toEqual(["wiki/foo.md"]);
+  it("reads file fields from the selected collection, preserves nested paths and deduplicates", () => {
+    const rows = [
+      { file: "qmd://kb/notes/Field Notes.md" }, { file: "qmd://kb/notes/Field Notes.md" },
+      { file: "qmd://kb/b.md" }, { file: "qmd://kb/c.md" },
+    ];
+    expect(parseQmdOutput(JSON.stringify(rows), "kb", 2)).toEqual(["wiki/notes/Field Notes.md", "wiki/b.md"]);
   });
 
-  it("injects the wiki/ prefix for bare tokens and strips ./", () => {
-    expect(parseQmdOutput("foo.md\n./bar.md\n", 5)).toEqual(["wiki/foo.md", "wiki/bar.md"]);
+  it("ignores foreign, malformed, absolute or escaping file identifiers and paths embedded in a snippet", () => {
+    const rows = [null, {}, { snippet: "qmd://kb/a.md" },
+      ...["qmd://kb-other/a.md", "../escape.md", "/root/wiki/a.md", "qmd://kb/../a.md",
+        "qmd://kb//root/a.md", "qmd://kb/page.md#heading", "kb", "./a.md"].map((file) => ({ file })),
+    ];
+    expect(parseQmdOutput(JSON.stringify(rows), "kb")).toEqual([]);
   });
 
-  it("slices wiki-relative IDs out of longer path tokens", () => {
-    expect(parseQmdOutput("0.91 collections/wiki/bar.md snippet\n", 5)).toEqual(["wiki/bar.md"]);
-  });
-
-  it("rejects paths that escape wiki/ scope", () => {
-    expect(parseQmdOutput("../escape.md\n/abs/path.md\n", 5)).toEqual([]);
-  });
-
-  it("caps at topK and dedupes", () => {
-    const lines = ["wiki/a.md", "wiki/a.md", "wiki/b.md", "wiki/c.md", "wiki/d.md"].join("\n");
-    expect(parseQmdOutput(lines, 3)).toEqual(["wiki/a.md", "wiki/b.md", "wiki/c.md"]);
-  });
-
-  it("returns empty for garbage or empty output", () => {
-    expect(parseQmdOutput("", 5)).toEqual([]);
-    expect(parseQmdOutput("no markdown paths here\n", 5)).toEqual([]);
+  it("returns empty for missing, malformed or unstructured output", () => {
+    for (const output of ["", "qmd://kb/a.md", "{}", "null"]) {
+      expect(parseQmdOutput(output, "kb")).toEqual([]);
+    }
   });
 });
 
@@ -111,6 +107,7 @@ describe("parseQmdCollectionList", () => {
   it("returns empty for empty or comment-only output", () => {
     expect(parseQmdCollectionList("")).toEqual([]);
     expect(parseQmdCollectionList("# nothing here\n")).toEqual([]);
+    expect(parseQmdCollectionList("No collections found. Run 'qmd collection add .' to create one.")).toEqual([]);
   });
 });
 
@@ -161,7 +158,7 @@ function installFakeQmdWithCollections(collectionPath: string): string {
       '  echo "kb (qmd://kb/)"',
       '  echo "  Pattern:  **/*.md"',
       '  echo "  Files:    22"',
-      'elif [ "$1" = "collection" ] && [ "$2" = "show" ] && [ "$3" = "kb" ]; then',
+      'elif [ "$1" = "collection" ] && [ "$2" = "show" ] && [ "$4" = "kb" ]; then',
       '  echo "Collection: kb"',
       `  echo "  Path:     ${collectionPath}"`,
       "else",
@@ -172,11 +169,25 @@ function installFakeQmdWithCollections(collectionPath: string): string {
 }
 
 describe("isVaultRegistered", () => {
-  it("matches a vault whose path appears in qmd collection show", async () => {
+  it("rejects a linked wiki even if its destination is a registered collection", async () => {
+    const root = mkdtempSync(join(tmpdir(), "kb-qmd-link-"));
+    dirs.push(root);
+    const vault = join(root, "vault");
+    const other = join(root, "other-wiki");
+    mkdirSync(vault);
+    mkdirSync(other);
+    symlinkSync(other, join(vault, "wiki"), "dir");
+    const shim = installFakeQmdWithCollections(other);
+
+    expect(await runIsVaultRegistered(shim, vault)).toBe(false);
+  });
+
+  it("matches the curated wiki path reported by qmd collection show", async () => {
     const vault = join(tmpdir(), `kb-vault-${Date.now()}-${Math.random().toString(36).slice(2)}`);
     mkdirSync(vault, { recursive: true });
     dirs.push(vault);
-    const shim = installFakeQmdWithCollections(vault);
+    mkdirSync(join(vault, "wiki"));
+    const shim = installFakeQmdWithCollections(join(vault, "wiki"));
     expect(await runIsVaultRegistered(shim, vault)).toBe(true);
   });
 
@@ -185,6 +196,7 @@ describe("isVaultRegistered", () => {
     const vault = join(tmpdir(), `kb-vault-${Date.now()}-${Math.random().toString(36).slice(2)}`);
     mkdirSync(vault, { recursive: true });
     dirs.push(vault);
+    mkdirSync(join(vault, "wiki"));
     expect(await runIsVaultRegistered(shim, vault)).toBe(false);
   });
 
@@ -196,9 +208,18 @@ describe("isVaultRegistered", () => {
   });
 });
 
+function installSearchQmd(search: string): string {
+  return installFakeQmd(`
+case "$1 $2" in
+  "collection list") echo "kb (qmd://kb/)" ;;
+  "collection show") echo "Path: $FIXTURE_VAULT/wiki" ;;
+  *) ${search} ;;
+esac`);
+}
+
 describe("qmdSearchHints", () => {
   it("parses hints from a fast fake qmd", async () => {
-    const shim = installFakeQmd('echo "0.9 wiki/hit.md snippet"');
+    const shim = installSearchQmd('echo \'[{"file":"qmd://kb/hit.md"}]\'');
     expect(await runHints(shim)).toEqual(["wiki/hit.md"]);
   });
 
@@ -206,14 +227,28 @@ describe("qmdSearchHints", () => {
     // runHints awaits natural child exit. A leaked 2.5s deadline timer would
     // keep the child's event loop alive ~2.5s after the call returns; a
     // cleared timer lets it exit in well under that.
-    const shim = installFakeQmd('echo "0.9 wiki/hit.md snippet"');
+    const shim = installSearchQmd('echo \'[{"file":"qmd://kb/hit.md"}]\'');
     const start = Date.now();
     expect(await runHints(shim)).toEqual(["wiki/hit.md"]);
     expect(Date.now() - start).toBeLessThan(2000);
   });
 
-  it("returns null when qmd hangs past the deadline", async () => {
+  it("discards oversized optional output", async () => {
+    const shim = installSearchQmd('cat "$FIXTURE_VAULT/hits.json"');
+    const hits = [{ file: "qmd://kb/hit.md", snippet: "x".repeat(1024 * 1024) }];
+    writeFileSync(join(shim, "hits.json"), JSON.stringify(hits));
+    expect(await runHints(shim)).toBeNull();
+  });
+
+  it("bounds collection discovery as well as search", async () => {
     const shim = installFakeQmd("sleep 30");
+    const start = Date.now();
+    expect(await runHints(shim)).toBeNull();
+    expect(Date.now() - start).toBeLessThan(10_000);
+  });
+
+  it("returns null when qmd hangs past the deadline", async () => {
+    const shim = installSearchQmd("sleep 30");
     const start = Date.now();
     expect(await runHints(shim)).toBeNull();
     expect(Date.now() - start).toBeLessThan(10_000);
@@ -221,7 +256,7 @@ describe("qmdSearchHints", () => {
 
   it("returns null when qmd emits large output then hangs (pipe backpressure)", async () => {
     // Output exceeding the pipe buffer must not deadlock the deadline race.
-    const shim = installFakeQmd(
+    const shim = installSearchQmd(
       'i=0; while [ $i -lt 5000 ]; do echo "no markdown paths padding line $i"; i=$((i+1)); done; sleep 30'
     );
     const start = Date.now();
@@ -230,7 +265,7 @@ describe("qmdSearchHints", () => {
   });
 
   it("a qmd that traps SIGTERM cannot keep the CLI alive past the deadline", async () => {
-    const shim = installFakeQmd('trap "" TERM\nsleep 30');
+    const shim = installSearchQmd('trap "" TERM\nsleep 30');
     const start = Date.now();
     expect(await runHints(shim)).toBeNull();
     // runHints awaits natural child exit — this bounds the whole lifecycle,
@@ -239,7 +274,7 @@ describe("qmdSearchHints", () => {
   });
 
   it("returns null when qmd exits non-zero", async () => {
-    const shim = installFakeQmd("exit 3");
+    const shim = installSearchQmd("exit 3");
     expect(await runHints(shim)).toBeNull();
   });
 
