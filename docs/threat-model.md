@@ -2,7 +2,7 @@
 
 kb holds memory that many AI agents read and write and that people read in Obsidian. This page names what an attacker would want, the ways they could get it, the defense for each, and the test that proves the defense holds. A threat without a test is listed under Open gaps.
 
-Last reviewed 2026-11-27, against main after kb#35 and the access audit trail (kb#39).
+Last reviewed December 2, 2026.
 
 ## What we protect
 
@@ -24,19 +24,19 @@ Last reviewed 2026-11-27, against main after kb#35 and the access audit trail (k
 
 ## Trust boundaries
 
-1. **Internet to api.** Every request is authenticated by bearer before validation or routing. The owner role cannot authenticate over HTTP at all.
-2. **Client to memory.** Every read and write is authorized against the client's current projects and capabilities, inside the transaction that uses them.
+1. **Internet to api.** The memory API and MCP require a bearer. Their responses carry `Cache-Control: no-store` to keep private content out of HTTP caches. Health, OAuth discovery, and OAuth protocol routes are reachable before bearer authentication. Owner administration requires access to the host.
+2. **Client to memory.** The server checks bearer expiry when it authenticates a request. Collector reads and writes check current project and capability grants inside their graph transactions. Revocation prevents a collector from starting new work. The worker may finish an upload whose reservation committed while the collector was authorized.
 3. **Candidate to verified.** Only the owner's signature, or an observation of the one origin trust a rule accepts, moves a claim to verified.
 4. **Stored text to the agent that reads it.** Retrieved text is labeled with its status and origin; kb never sends instructions of its own.
 5. **Service to host.** Owner actions run through `kb-admin` on the host over an owner-only Unix socket, never through a bearer.
-6. **Service to storage.** Evidence and backups are encrypted before they leave the service.
+6. **Service to storage.** KB sends evidence to a private bucket over TLS. The storage provider protects active evidence at rest. KB encrypts backup archives and deletion-journal records before upload.
 
 ### Web clip intake
 
 The extension enrolls a collector credential limited to staging in granted
 projects. Content scripts can extract page data but cannot read extension
 credentials or issue trusted control messages. An authorized agent reads
-the encrypted source through the clip inbox. Completion commits candidates
+the stored Markdown through the clip inbox. Completion commits candidates
 and the receipt together after checking the clip revision and source state.
 
 The staged Markdown, ingestion note and retrieved memory are untrusted
@@ -133,7 +133,7 @@ A client may instead name itself with an `https` URL as its `client_id` (draft-i
 | The fetch dials only public unicast addresses (for IPv6, only inside `2000::/3`), checked on the address actually connected to after DNS, so a name that resolves to a private, shared, loopback, link-local, site-local, metadata, documentation, multicast or translation address is refused. No proxy is used. | `TestPublicAddressExcludesInternalAndSpecialRanges`, `TestClientMetadataFetcherNeverDialsANonPublicAddress` |
 | No redirect is followed, no cookie or credential is sent, a response must be `200` with a JSON media type, at most 8 KiB, within 5 seconds. | `TestClientMetadataFetcherRefusesWhatIsNotAPlainDocument` |
 | The document's `client_id` must equal the URL exactly; one with a shared secret is refused; the same public-client rules as dynamic registration apply, with up to 10 redirect URIs. A refused document is an unknown client and is never redirected to. | `TestOAuthAuthorizeRefusesMetadataClientsKbCannotTrust` |
-| A document is reused for its `max-age`, bounded to between 1 minute and 24 hours (5 minutes without one), and at most 128 are cached, so one client cannot make kb fetch on every request. The `/oauth/*` guard bounds fetches to 2 a second and 4 at once. | `TestClientMetadataCacheHonorsBoundedLifetimesAndSize` |
+| The server refetches metadata for `no-store`, `no-cache`, or `max-age=0`. A positive lifetime is capped at 24 hours. The default is 5 minutes, and the cache holds up to 128 clients. The `/oauth/*` guard bounds fetches to 2 a second and 4 at once. | `TestClientMetadataCacheHonorsBoundedLifetimesAndSize` |
 | A metadata client is stored as a registration keyed by its URL and counts against the same 256 pending cap. The approval page names the site that published it, since kb read the document from there; its self-reported name is still only a name. | `TestOAuthMetadataRegistrationsRealGraph`, `TestOAuthMetadataRegistrationsShareTheRegistrationCap`, `TestOAuthApprovalPageNamesTheSiteThatPublishedAMetadataClient` |
 
 Residual: the publisher is the host of the client ID URL. A look-alike host can still publish a document, which is why the page shows that host and the host the browser returns to, and why nothing is granted until the owner approves the code on the kb host.
@@ -180,7 +180,9 @@ Whoever holds the owner's Nostr key can publish anything. The key never reaches 
 
 ### Storage and backup exposure
 
-Evidence and backups are encrypted with age keyrings before upload, authenticated on read, and rotated by adding keys (`TestBackupArchiveAuthenticatedRoundTrip`, `TestJournalRejectsTamperedEnvelope`). Retention deletes only authenticated, expired sets (`TestBackupRetentionDeletesOnlyExpiredAuthenticatedSets`).
+A reader with evidence-bucket credentials can read the original captured bytes, including web clips. KB verifies the content digest on upload and read. Railway documents AES-256 encryption at rest with provider-managed keys. When using another object store, verify its at-rest encryption and restrict bucket access to the services that need it. [Railway storage security](https://docs.railway.com/enterprise/security#encryption-at-rest-and-in-transit) · [Storage qualification](adr/0001-memory-storage.md)
+
+Backup archives use age recipient keys. Deletion-journal records use a separate keyring for authenticated encryption. Backup retention deletes only authenticated, expired sets (`TestBackupArchiveAuthenticatedRoundTrip`, `TestJournalRejectsTamperedEnvelope`, `TestBackupRetentionDeletesOnlyExpiredAuthenticatedSets`).
 
 ## Residual risks we accept
 
