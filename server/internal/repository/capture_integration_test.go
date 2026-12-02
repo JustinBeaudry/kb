@@ -96,11 +96,21 @@ func (i *interruptTx) Within(ctx context.Context, fn func(context.Context, servi
 		return domain.ErrUnavailable
 	})
 }
+func captureCollector(t *testing.T, store *graph.Store) (domain.Principal, *service.IdentityService) {
+	t.Helper()
+	identity := service.NewIdentityService(store, repository.NewIdentityRepository(store), gateway.NostrIdentity{})
+	collector, err := identity.Setup(t.Context(), domain.OwnerIdentity{ID: "owner", PublicKey: "79be667ef9dcbbac55a06295ce870b07029bfcdb2dce28d959f2815b16f81798"}, service.EnrollInput{ClientID: "collector", Role: domain.RoleCollector, ProjectIDs: []string{"demo"}, Capabilities: []string{"artifacts:write", "events:append"}})
+	require.NoError(t, err)
+	return collector.Principal, identity
+}
+
 func TestCaptureCrashRecovery(t *testing.T) {
 	store, jobsRepo, jobs := jobsGraph(t)
 	objects := captureS3(t)
 	repo := repository.NewEvidenceRepository(store)
-	p := domain.Principal{ClientID: "collector", OwnerID: "owner", Role: domain.RoleCollector, ProjectIDs: []string{"demo"}, Capabilities: []string{"artifacts:write", "events:append", "evidence:read"}}
+	p, identity := captureCollector(t, store)
+	reader, err := identity.EnrollHost(t.Context(), service.EnrollInput{ClientID: "reader", Role: domain.RoleAgent, ProjectIDs: []string{"demo"}, Capabilities: []string{"evidence:read"}})
+	require.NoError(t, err)
 	policy := domain.Policy{Revision: "p1", SpoolLimitBytes: service.MaxArtifactBytes}
 	seedCapturePolicy(t, store, policy)
 	for _, phase := range []string{"object-before", "object-after", "graph-commit", "ack"} {
@@ -109,7 +119,7 @@ func TestCaptureCrashRecovery(t *testing.T) {
 			meta := service.ArtifactInput{Scope: domain.Scope{ProjectID: "demo", TaskID: phase}, Digest: service.TokenDigest(string(payload)), Bytes: int64(len(payload)), PolicyRevision: "p1", SourceLocator: "transcript.jsonl#bytes=13-37", SourcePath: "transcript.jsonl"}
 			ioBoundary := &interruptObjects{ObjectStore: objects, before: phase == "object-before", after: phase == "object-after"}
 			tx := &interruptTx{Transactor: store}
-			capture := service.NewCaptureService(tx, repo, jobsRepo, ioBoundary)
+			capture := service.NewCaptureService(tx, repo, jobsRepo, ioBoundary, repository.NewRetrievalRepository(store))
 			a, err := capture.Stage(t.Context(), p, meta, bytes.NewReader(payload))
 			if phase == "object-before" || phase == "object-after" {
 				require.ErrorIs(t, err, domain.ErrUnavailable)
@@ -152,7 +162,7 @@ func TestCaptureCrashRecovery(t *testing.T) {
 			assert.Len(t, extractionJobs, 1)
 			assert.Equal(t, meta.SourceLocator, readyArtifacts[0].SourceLocator)
 			ref := domain.EvidenceRef{ArtifactID: a.ID, Digest: a.Digest, Locator: meta.SourceLocator, Origin: domain.Origin{Trust: domain.TrustGatewayObserved}}
-			bound, err := capture.Reference(t.Context(), p, ref, meta.Scope)
+			bound, err := capture.Reference(t.Context(), reader.Principal, ref, meta.Scope)
 			require.NoError(t, err)
 			assert.Equal(t, domain.TrustSubmitted, bound.Origin.Trust)
 
@@ -167,7 +177,7 @@ func TestCaptureCrashRecovery(t *testing.T) {
 			assert.True(t, replay[0].Duplicate)
 			assert.Equal(t, receipts[0].ID, replay[0].ID)
 			require.NoError(t, objects.Delete(t.Context(), a.ObjectKey))
-			_, err = capture.Reference(t.Context(), p, ref, meta.Scope)
+			_, err = capture.Reference(t.Context(), reader.Principal, ref, meta.Scope)
 			assert.ErrorIs(t, err, domain.ErrIncomplete)
 			require.NoError(t, store.Within(t.Context(), func(ctx context.Context, tx domain.Tx) error {
 				stored, _, err := repo.Artifact(ctx, tx, a.ID)
@@ -179,7 +189,7 @@ func TestCaptureCrashRecovery(t *testing.T) {
 	}
 	t.Run("worker recovers staged write without caller completion", func(t *testing.T) {
 		meta := service.ArtifactInput{Scope: domain.Scope{ProjectID: "demo", TaskID: "worker"}, Digest: service.TokenDigest("worker bytes"), Bytes: 12, PolicyRevision: "p1", SourceLocator: "session#12-24"}
-		capture := service.NewCaptureService(store, repo, jobsRepo, objects)
+		capture := service.NewCaptureService(store, repo, jobsRepo, objects, repository.NewRetrievalRepository(store))
 		a, err := capture.Stage(t.Context(), p, meta, bytes.NewBufferString("worker bytes"))
 		require.NoError(t, err)
 		for range 5 {
@@ -285,21 +295,21 @@ func TestCaptureAbandonmentRealGraphAndS3(t *testing.T) {
 	store, jobsRepo, jobs := jobsGraph(t)
 	objects := captureS3(t)
 	repo := repository.NewEvidenceRepository(store)
-	p := domain.Principal{ClientID: "collector", ProjectIDs: []string{"demo"}, Capabilities: []string{"artifacts:write", "events:append", "evidence:read"}}
+	p, _ := captureCollector(t, store)
 	policy := domain.Policy{Revision: "p1", SpoolLimitBytes: service.MaxArtifactBytes}
 	seedCapturePolicy(t, store, policy)
 	makeInput := func(task string) service.ArtifactInput {
 		return service.ArtifactInput{Scope: domain.Scope{ProjectID: "demo", TaskID: task}, Digest: service.TokenDigest("synthetic body"), Bytes: 14, PolicyRevision: "p1", SourceLocator: task + "#0-14"}
 	}
 	t.Run("cleanup claim excludes retry and completion then fresh generation succeeds", func(t *testing.T) {
-		capture := service.NewCaptureService(store, repo, jobsRepo, objects)
+		capture := service.NewCaptureService(store, repo, jobsRepo, objects, repository.NewRetrievalRepository(store))
 		meta := makeInput("cleanup-race")
 		a, err := capture.Stage(t.Context(), p, meta, bytes.NewBufferString("synthetic body"))
 		require.NoError(t, err)
 		oldJob := queuedCaptureJob(t, store, jobsRepo, meta.Scope)
 		expireCapture(t, store, repo, a, p.ClientID)
 		entered, release := make(chan struct{}), make(chan struct{})
-		cleaner := service.NewCaptureService(store, repo, jobsRepo, heldCaptureDelete{ObjectStore: objects, entered: entered, release: release})
+		cleaner := service.NewCaptureService(store, repo, jobsRepo, heldCaptureDelete{ObjectStore: objects, entered: entered, release: release}, repository.NewRetrievalRepository(store))
 		done := make(chan error, 1)
 		go func() { done <- cleaner.Sweep(t.Context(), 100) }()
 		<-entered
@@ -341,7 +351,7 @@ func TestCaptureAbandonmentRealGraphAndS3(t *testing.T) {
 	})
 	for _, operation := range []string{"complete", "append", "reconcile"} {
 		t.Run("missing ready object invalidates "+operation, func(t *testing.T) {
-			capture := service.NewCaptureService(store, repo, jobsRepo, objects)
+			capture := service.NewCaptureService(store, repo, jobsRepo, objects, repository.NewRetrievalRepository(store))
 			meta := makeInput("health-" + operation)
 			a, err := capture.Stage(t.Context(), p, meta, bytes.NewBufferString("synthetic body"))
 			require.NoError(t, err)
@@ -368,7 +378,7 @@ func TestCaptureAbandonmentRealGraphAndS3(t *testing.T) {
 		})
 	}
 	t.Run("expired inaccessible staged bytes can be retired", func(t *testing.T) {
-		capture := service.NewCaptureService(store, repo, jobsRepo, objects)
+		capture := service.NewCaptureService(store, repo, jobsRepo, objects, repository.NewRetrievalRepository(store))
 		meta := makeInput("paused-cleanup")
 		a, err := capture.Stage(t.Context(), p, meta, bytes.NewBufferString("synthetic body"))
 		require.NoError(t, err)
@@ -384,7 +394,7 @@ func TestCaptureAbandonmentRealGraphAndS3(t *testing.T) {
 		seedCapturePolicy(t, store, policy)
 	})
 	t.Run("deadline-exhausting check advances cursor and later real object", func(t *testing.T) {
-		capture := service.NewCaptureService(store, repo, jobsRepo, objects)
+		capture := service.NewCaptureService(store, repo, jobsRepo, objects, repository.NewRetrievalRepository(store))
 		slowMeta, laterMeta := makeInput("slow"), makeInput("later")
 		slow, err := capture.Stage(t.Context(), p, slowMeta, bytes.NewBufferString("synthetic body"))
 		require.NoError(t, err)
@@ -413,7 +423,7 @@ func TestCaptureAbandonmentRealGraphAndS3(t *testing.T) {
 			}
 			return nil
 		}))
-		audit := service.NewCaptureService(store, repo, jobsRepo, delayedCaptureObject{ObjectStore: objects, key: slow.ObjectKey})
+		audit := service.NewCaptureService(store, repo, jobsRepo, delayedCaptureObject{ObjectStore: objects, key: slow.ObjectKey}, repository.NewRetrievalRepository(store))
 		ctx, cancel := context.WithTimeout(t.Context(), 2*time.Second)
 		t.Cleanup(cancel)
 		assert.ErrorIs(t, audit.Sweep(ctx, 2), domain.ErrUnavailable)

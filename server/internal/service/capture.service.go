@@ -54,10 +54,11 @@ type CaptureService struct {
 	repo    EvidenceRepository
 	jobs    CaptureJobs
 	objects ObjectStore
+	grants  GrantSnapshotReader
 }
 
-func NewCaptureService(tx Transactor, r EvidenceRepository, j CaptureJobs, o ObjectStore) *CaptureService {
-	return &CaptureService{tx, r, j, o}
+func NewCaptureService(tx Transactor, r EvidenceRepository, j CaptureJobs, o ObjectStore, grants GrantSnapshotReader) *CaptureService {
+	return &CaptureService{tx, r, j, o, grants}
 }
 
 // SourcePath is a slash-separated, relative source identifier, never a server
@@ -120,6 +121,24 @@ func artifactIdentity(actor string, m ArtifactInput) string {
 	return captureID(actor, m.Scope, m.Digest, m.Bytes, m.PolicyRevision, m.SourceLocator, m.SourcePath)
 }
 
+// currentGrant runs under the graph lock. Authentication checked token
+// expiry on entry; the snapshot rejects revocation or a changed auth epoch.
+func (s *CaptureService) currentGrant(ctx context.Context, tx Tx, p domain.Principal) (domain.Principal, error) {
+	if s.grants == nil {
+		return domain.Principal{}, domain.ErrUnavailable
+	}
+	snapshot, err := s.grants.Snapshot(ctx, tx, p, domain.Scope{})
+	return snapshot.Principal, err
+}
+
+func (s *CaptureService) authorizeCurrent(ctx context.Context, tx Tx, p domain.Principal, capability string, projects []string) error {
+	current, err := s.currentGrant(ctx, tx, p)
+	if err != nil {
+		return err
+	}
+	return authorize(ctx, current, capability, projects)
+}
+
 func (s *CaptureService) Stage(ctx context.Context, p domain.Principal, m ArtifactInput, body io.Reader) (domain.Artifact, error) {
 	if m.DerivationID != "" || domain.IsClipTask(m.Scope.TaskID) {
 		return domain.Artifact{}, domain.ErrForbidden
@@ -127,11 +146,13 @@ func (s *CaptureService) Stage(ctx context.Context, p domain.Principal, m Artifa
 	if err := authorize(ctx, p, "artifacts:write", []string{m.Scope.ProjectID}); err != nil {
 		return domain.Artifact{}, err
 	}
-	return s.stage(ctx, p.ClientID, m, body, nil)
+	return s.stage(ctx, p.ClientID, m, body, func(ctx context.Context, tx Tx) error {
+		return s.authorizeCurrent(ctx, tx, p, "artifacts:write", []string{m.Scope.ProjectID})
+	})
 }
 
-// stage is the shared F4 pipeline. Host authority is rechecked in each mutation
-// transaction; the actor is an uploader namespace, never a fabricated Client.
+// stage rechecks the caller-specific authority in each mutation transaction.
+// The actor identifies the uploader namespace.
 func (s *CaptureService) stage(ctx context.Context, actor string, m ArtifactInput, body io.Reader, check func(context.Context, Tx) error) (domain.Artifact, error) {
 	if domain.ValidateIDs(m.Scope.ProjectID, m.PolicyRevision, m.SourceLocator) != nil || !validDigest(m.Digest) || m.Bytes < 0 || m.Bytes > MaxArtifactBytes || len(m.SourceLocator) > 4096 || len(m.SourcePath) > 4096 || body == nil {
 		return domain.Artifact{}, domain.ErrInvalidInput
@@ -219,15 +240,30 @@ func (s *CaptureService) stage(ctx context.Context, actor string, m ArtifactInpu
 	cancel()
 	// Parent cancellation is authoritative; a failed settlement leaves only the
 	// bounded persisted lease, not an unbounded detached cleanup goroutine.
+	var refused error
 	err = s.tx.Within(ctx, func(ctx context.Context, tx Tx) error {
-		if check != nil {
-			if err := check(ctx, tx); err != nil {
-				return err
-			}
-		}
 		current, _, err := s.repo.Artifact(ctx, tx, a.ID)
 		if err != nil {
 			return err
+		}
+		if current.ObjectKey != a.ObjectKey {
+			return domain.ErrStale
+		}
+		if current.UploadLeaseID == leaseID {
+			if err = s.repo.UploadLease(ctx, tx, a.ID, a.ObjectKey, "", time.Time{}); err != nil {
+				return err
+			}
+		}
+		if check != nil {
+			if err = check(ctx, tx); err != nil {
+				// Releasing this request's own accepted lease is internal cleanup.
+				// Commit the release, but refuse further work and the caller's receipt.
+				if errors.Is(err, domain.ErrUnauthorized) || errors.Is(err, domain.ErrForbidden) || errors.Is(err, domain.ErrStale) {
+					refused = err
+					return nil
+				}
+				return err
+			}
 		}
 		if m.DerivationID != "" {
 			binder, ok := s.repo.(PreparedDerivationBinder)
@@ -235,14 +271,6 @@ func (s *CaptureService) stage(ctx context.Context, actor string, m ArtifactInpu
 				return domain.ErrUnavailable
 			}
 			if err = binder.BindDerivedArtifact(ctx, tx, m.DerivationID, current); err != nil {
-				return err
-			}
-		}
-		if current.ObjectKey != a.ObjectKey {
-			return domain.ErrStale
-		}
-		if current.UploadLeaseID == leaseID {
-			if err = s.repo.UploadLease(ctx, tx, a.ID, a.ObjectKey, "", time.Time{}); err != nil {
 				return err
 			}
 		}
@@ -256,6 +284,9 @@ func (s *CaptureService) stage(ctx context.Context, actor string, m ArtifactInpu
 	})
 	if err != nil {
 		return domain.Artifact{}, err
+	}
+	if refused != nil {
+		return domain.Artifact{}, refused
 	}
 	if putErr != nil {
 		return domain.Artifact{}, putErr
@@ -279,36 +310,54 @@ func (s *CaptureService) enqueue(ctx context.Context, tx Tx, a domain.Artifact, 
 	}
 	return s.jobs.Enqueue(ctx, tx, j)
 }
-func (s *CaptureService) load(ctx context.Context, p domain.Principal, id, cap string) (domain.Artifact, error) {
+func (s *CaptureService) load(ctx context.Context, p domain.Principal, id, capability string) (domain.Artifact, error) {
 	if domain.ValidateIDs(id) != nil {
 		return domain.Artifact{}, domain.ErrInvalidInput
 	}
-	if err := Authorize(p, cap, p.ProjectIDs); err != nil {
+	if err := Authorize(p, capability, p.ProjectIDs); err != nil {
 		return domain.Artifact{}, err
 	}
 	var a domain.Artifact
 	err := s.tx.Within(ctx, func(ctx context.Context, tx Tx) error {
-		var owner string
-		var err error
-		a, owner, err = s.repo.Artifact(ctx, tx, id)
+		current, err := s.currentGrant(ctx, tx, p)
 		if err != nil {
-			return domain.ErrForbidden
-		}
-		if err = authorize(ctx, p, cap, []string{a.Scope.ProjectID}); err != nil {
 			return err
 		}
-		if cap == "artifacts:write" && owner != p.ClientID {
-			return domain.ErrForbidden
-		}
-		if a.State == domain.ArtifactDeleted {
-			return domain.ErrDeleted
-		}
-		if a.State == domain.ArtifactAbandoning || a.State == domain.ArtifactAbandoned {
-			return domain.ErrIncomplete
-		}
-		return s.policy(ctx, tx, a)
+		a, err = s.loadArtifact(ctx, tx, p, current, id, capability)
+		return err
 	})
-	return a, err
+	if err != nil {
+		return domain.Artifact{}, err
+	}
+	return a, nil
+}
+
+// Check both the presented token and the current grant against the stored project
+// before disclosing lifecycle or policy state.
+func (s *CaptureService) loadArtifact(ctx context.Context, tx Tx, p, current domain.Principal, id, capability string) (domain.Artifact, error) {
+	a, owner, err := s.repo.Artifact(ctx, tx, id)
+	if err != nil {
+		return domain.Artifact{}, domain.ErrForbidden
+	}
+	if err = authorize(ctx, p, capability, []string{a.Scope.ProjectID}); err != nil {
+		return domain.Artifact{}, err
+	}
+	if err = authorize(ctx, current, capability, []string{a.Scope.ProjectID}); err != nil {
+		return domain.Artifact{}, err
+	}
+	if capability == "artifacts:write" && owner != p.ClientID {
+		return domain.Artifact{}, domain.ErrForbidden
+	}
+	if a.State == domain.ArtifactDeleted {
+		return domain.Artifact{}, domain.ErrDeleted
+	}
+	if a.State == domain.ArtifactAbandoning || a.State == domain.ArtifactAbandoned {
+		return domain.Artifact{}, domain.ErrIncomplete
+	}
+	if err = s.policy(ctx, tx, a); err != nil {
+		return domain.Artifact{}, err
+	}
+	return a, nil
 }
 func (s *CaptureService) checkObject(ctx context.Context, a domain.Artifact) error {
 	r, err := s.objects.Open(ctx, a.ObjectKey)
@@ -387,6 +436,9 @@ func (s *CaptureService) Complete(ctx context.Context, p domain.Principal, id, d
 	}
 	var receipt domain.Receipt
 	err = s.tx.Within(ctx, func(ctx context.Context, tx Tx) error {
+		if err := s.authorizeCurrent(ctx, tx, p, "artifacts:write", []string{a.Scope.ProjectID}); err != nil {
+			return err
+		}
 		var err error
 		receipt, err = s.publish(ctx, tx, a)
 		return err
@@ -412,6 +464,7 @@ func (s *CaptureService) Append(ctx context.Context, p domain.Principal, events 
 	if len(events) < 1 || len(events) > 100 {
 		return nil, domain.ErrInvalidInput
 	}
+	projects := make([]string, 0, len(events))
 	for _, e := range events {
 		if !validEvent(e) {
 			return nil, domain.ErrInvalidInput
@@ -419,27 +472,49 @@ func (s *CaptureService) Append(ctx context.Context, p domain.Principal, events 
 		if err := authorize(ctx, p, "events:append", []string{e.Scope.ProjectID}); err != nil {
 			return nil, err
 		}
+		projects = append(projects, e.Scope.ProjectID)
 	}
-	for _, e := range events {
-		a, err := s.load(ctx, p, e.PayloadArtifactID, "events:append")
+	// Validate the batch against a single current grant snapshot before object I/O.
+	artifacts := make([]domain.Artifact, 0, len(events))
+	err := s.tx.Within(ctx, func(ctx context.Context, tx Tx) error {
+		current, err := s.currentGrant(ctx, tx, p)
 		if err != nil {
-			return nil, err
+			return err
 		}
-		if a.Scope != e.Scope {
-			return nil, domain.ErrForbidden
+		if err = authorize(ctx, current, "events:append", projects); err != nil {
+			return err
 		}
-		if a.State != domain.ArtifactReady || !a.ObjectAvailable {
-			return nil, domain.ErrIncomplete
+		for _, e := range events {
+			a, err := s.loadArtifact(ctx, tx, p, current, e.PayloadArtifactID, "events:append")
+			if err != nil {
+				return err
+			}
+			if a.Scope != e.Scope {
+				return domain.ErrForbidden
+			}
+			if a.State != domain.ArtifactReady || !a.ObjectAvailable {
+				return domain.ErrIncomplete
+			}
+			if a.Digest != e.Digest {
+				return domain.ErrConflict
+			}
+			artifacts = append(artifacts, a)
 		}
-		if a.Digest != e.Digest {
-			return nil, domain.ErrConflict
-		}
+		return nil
+	})
+	if err != nil {
+		return nil, err
+	}
+	for _, a := range artifacts {
 		if err = s.verifyObject(ctx, a); err != nil {
 			return nil, err
 		}
 	}
 	receipts := make([]domain.Receipt, 0, len(events))
-	err := s.tx.Within(ctx, func(ctx context.Context, tx Tx) error {
+	err = s.tx.Within(ctx, func(ctx context.Context, tx Tx) error {
+		if err := s.authorizeCurrent(ctx, tx, p, "events:append", projects); err != nil {
+			return err
+		}
 		for _, e := range events {
 			key := captureID(p.ClientID, e.Scope, e.IdempotencyKey)
 			existing, _, err := s.repo.Event(ctx, tx, key)
@@ -512,6 +587,9 @@ func (s *CaptureService) Reference(ctx context.Context, p domain.Principal, ref 
 	// Caller trust never crosses the boundary. Capture proves integrity only.
 	ref.Origin = domain.Origin{Trust: domain.TrustSubmitted}
 	err = s.tx.Within(ctx, func(ctx context.Context, tx Tx) error {
+		if err := s.authorizeCurrent(ctx, tx, p, "evidence:read", []string{scope.ProjectID}); err != nil {
+			return err
+		}
 		current, client, err := s.repo.Artifact(ctx, tx, a.ID)
 		if err != nil {
 			return err

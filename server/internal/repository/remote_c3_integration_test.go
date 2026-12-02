@@ -229,8 +229,8 @@ func TestC3RealHTTPCLIAndMCP(t *testing.T) {
 	// Default kb-admin agent capabilities; status:read lets MCP learn the bound.
 	writer := enroll("mcp-writer", "status:read", "retrieval:read", "evidence:read", "candidate:write", "checkpoint:write")
 	seedCapturePolicy(t, store, domain.Policy{Revision: "p1", SpoolLimitBytes: service.MaxArtifactBytes})
-	capture := service.NewCaptureService(store, evidence, jobs, objects)
 	retrievalRepo := repository.NewRetrievalRepository(store)
+	capture := service.NewCaptureService(store, evidence, jobs, objects, retrievalRepo)
 	checkpoints := repository.NewCheckpointRepository(store)
 	counting := &c3CountingObjects{ObjectStore: objects}
 	retrieval, err := service.NewRetrievalService(store, retrievalRepo, checkpoints, evidence, counting, bytes.Repeat([]byte{7}, 32))

@@ -16,12 +16,17 @@ import (
 )
 
 type captureRepo struct {
+	grantErr  error
 	artifacts map[string]domain.Artifact
 	clients   map[string]string
 	events    map[string]domain.Event
 	origins   map[string]domain.Origin
 	policy    domain.Policy
 	checked   map[string]int64
+}
+
+func (r *captureRepo) Snapshot(_ context.Context, _ Tx, p domain.Principal, _ domain.Scope) (domain.RetrievalSnapshot, error) {
+	return domain.RetrievalSnapshot{Principal: p}, r.grantErr
 }
 
 func (r *captureRepo) Policy(context.Context, Tx, string) (domain.Policy, error) {
@@ -91,7 +96,7 @@ func captureFixture(t *testing.T) (*CaptureService, *captureRepo, *captureObject
 	r := &captureRepo{artifacts: map[string]domain.Artifact{}, clients: map[string]string{}, events: map[string]domain.Event{}, origins: map[string]domain.Origin{}, policy: domain.Policy{Revision: "policy", SpoolLimitBytes: MaxArtifactBytes}}
 	o := &captureObjects{data: map[string][]byte{}}
 	p := domain.Principal{ClientID: "client", OwnerID: "owner", Role: domain.RoleCollector, ProjectIDs: []string{"project"}, Capabilities: []string{"events:append", "artifacts:write", "evidence:read", "checkpoint:write"}}
-	s := NewCaptureService(directTx{}, r, &fakeJobs{jobs: map[string]domain.Job{}}, o)
+	s := NewCaptureService(directTx{}, r, &fakeJobs{jobs: map[string]domain.Job{}}, o, r)
 	sum := sha256.Sum256([]byte("exit_code=0"))
 	return s, r, o, p, ArtifactInput{Scope: domain.Scope{ProjectID: "project", TaskID: "task", SessionID: "session"}, Digest: hex.EncodeToString(sum[:]), Bytes: 11, PolicyRevision: "policy", SourceLocator: "file:one#bytes=0-11"}
 }
@@ -686,4 +691,137 @@ func TestReadyStageRetryDoesNotUploadAgain(t *testing.T) {
 	require.NoError(t, err)
 	assert.Equal(t, ready.ID, repeated.ID)
 	assert.Equal(t, ready.Generation, repeated.Generation)
+}
+
+func TestCaptureRequiresCurrentGrantBeforeReservation(t *testing.T) {
+	s, repo, objects, p, input := captureFixture(t)
+	repo.grantErr = domain.ErrStale
+
+	a, err := s.Stage(t.Context(), p, input, bytes.NewBufferString("exit_code=0"))
+
+	require.ErrorIs(t, err, domain.ErrStale)
+	assert.Empty(t, a.ID)
+	assert.Empty(t, repo.artifacts)
+	assert.Empty(t, objects.data)
+	assert.Empty(t, s.jobs.(*fakeJobs).jobs)
+}
+
+func TestAcceptedCaptureSettlesLeaseAndRecoversAfterGrantRevocation(t *testing.T) {
+	for _, recovery := range []string{"job", "sweep"} {
+		t.Run(recovery, func(t *testing.T) {
+			s, repo, objects, p, input := captureFixture(t)
+			s.objects = policyChangingObjects{ObjectStore: objects, afterPut: func() { repo.grantErr = domain.ErrUnauthorized }}
+
+			receipt, err := s.Stage(t.Context(), p, input, bytes.NewBufferString("exit_code=0"))
+
+			require.ErrorIs(t, err, domain.ErrUnauthorized)
+			assert.Empty(t, receipt.ID)
+			id := artifactIdentity(p.ClientID, input)
+			accepted := repo.artifacts[id]
+			require.Equal(t, domain.ArtifactStaged, accepted.State)
+			assert.Empty(t, accepted.UploadLeaseID)
+			assert.True(t, accepted.UploadLeaseUntil.IsZero())
+			if recovery == "sweep" {
+				require.NoError(t, s.Sweep(t.Context(), 10))
+			} else {
+				for _, job := range s.jobs.(*fakeJobs).jobs {
+					if job.Kind == "capture.reconcile" {
+						require.NoError(t, s.Reconcile(t.Context(), job, domain.Lease{}, directCommit{}))
+						break
+					}
+				}
+			}
+			assert.Equal(t, domain.ArtifactReady, repo.artifacts[id].State)
+		})
+	}
+}
+
+func TestCaptureRechecksGrantAfterObjectRead(t *testing.T) {
+	for _, operation := range []string{"complete", "append", "append replay", "reference"} {
+		t.Run(operation, func(t *testing.T) {
+			s, repo, objects, p, input := captureFixture(t)
+			a, err := s.Stage(t.Context(), p, input, bytes.NewBufferString("exit_code=0"))
+			require.NoError(t, err)
+			event := eventFor(a)
+			if operation != "complete" {
+				_, err = s.Complete(t.Context(), p, a.ID, a.Digest)
+				require.NoError(t, err)
+			}
+			if operation == "append replay" {
+				_, err = s.Append(t.Context(), p, []domain.Event{event})
+				require.NoError(t, err)
+			}
+			s.objects = policyChangingObjects{ObjectStore: objects, afterOpen: func() { repo.grantErr = domain.ErrUnauthorized }}
+			switch operation {
+			case "complete":
+				receipt, err := s.Complete(t.Context(), p, a.ID, a.Digest)
+				assert.ErrorIs(t, err, domain.ErrUnauthorized)
+				assert.Empty(t, receipt.ID)
+				assert.Equal(t, domain.ArtifactStaged, repo.artifacts[a.ID].State)
+			case "append", "append replay":
+				size := len(repo.events)
+				receipts, err := s.Append(t.Context(), p, []domain.Event{event})
+				assert.ErrorIs(t, err, domain.ErrUnauthorized)
+				assert.Empty(t, receipts)
+				assert.Len(t, repo.events, size)
+			case "reference":
+				ref, err := s.Reference(t.Context(), p, domain.EvidenceRef{ArtifactID: a.ID, Digest: a.Digest, Locator: a.SourceLocator}, a.Scope)
+				assert.ErrorIs(t, err, domain.ErrUnauthorized)
+				assert.Empty(t, ref.ArtifactID)
+			}
+		})
+	}
+}
+
+func TestCaptureRejectsRevokedGrantBeforeReturningArtifactState(t *testing.T) {
+	s, repo, _, p, input := captureFixture(t)
+	a := readyCapture(t, s, p, input)
+	a.State = domain.ArtifactDeleted
+	repo.artifacts[a.ID] = a
+	repo.grantErr = domain.ErrUnauthorized
+
+	artifact, err := s.load(t.Context(), p, a.ID, "evidence:read")
+
+	require.ErrorIs(t, err, domain.ErrUnauthorized)
+	assert.Equal(t, domain.Artifact{}, artifact)
+}
+
+type batchCaptureGrant struct {
+	principal domain.Principal
+	reads     int
+}
+
+func (g *batchCaptureGrant) Snapshot(context.Context, Tx, domain.Principal, domain.Scope) (domain.RetrievalSnapshot, error) {
+	g.reads++
+	return domain.RetrievalSnapshot{Principal: g.principal}, nil
+}
+
+func TestCaptureAppendChecksAllProjectsOncePerTransaction(t *testing.T) {
+	s, repo, _, p, input := captureFixture(t)
+	p.ProjectIDs = append(p.ProjectIDs, "second")
+	first := eventFor(readyCapture(t, s, p, input))
+	input.Scope.ProjectID = "second"
+	second := eventFor(readyCapture(t, s, p, input))
+	events := []domain.Event{first, second}
+	grants := &batchCaptureGrant{principal: p}
+	s.grants = grants
+
+	t.Run("a missing project denies the entire batch", func(t *testing.T) {
+		grants.principal.ProjectIDs = []string{"project"}
+		receipts, err := s.Append(t.Context(), p, events)
+		require.ErrorIs(t, err, domain.ErrForbidden)
+		assert.Empty(t, receipts)
+		assert.Empty(t, repo.events)
+		assert.Equal(t, 1, grants.reads)
+	})
+
+	t.Run("both projects appear in the permitted batch", func(t *testing.T) {
+		grants.principal = p
+		grants.reads = 0
+		receipts, err := s.Append(t.Context(), p, events)
+		require.NoError(t, err)
+		assert.Len(t, receipts, 2)
+		assert.Len(t, repo.events, 2)
+		assert.Equal(t, 2, grants.reads)
+	})
 }

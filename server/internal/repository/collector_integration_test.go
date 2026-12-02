@@ -35,7 +35,7 @@ func TestCollectorRealHTTPKillRestartAndLostAck(t *testing.T) {
 	credential, err := identity.Setup(t.Context(), domain.OwnerIdentity{ID: "owner", PublicKey: "79be667ef9dcbbac55a06295ce870b07029bfcdb2dce28d959f2815b16f81798"}, service.EnrollInput{ClientID: "collector", Role: domain.RoleCollector, ProjectIDs: []string{"demo", "missing"}, Capabilities: []string{"policy:read", "events:append", "artifacts:write"}})
 	require.NoError(t, err)
 	seedCapturePolicy(t, store, domain.Policy{Revision: "p1", SpoolLimitBytes: 256 << 20})
-	capture := service.NewCaptureService(store, evidence, jobs, objects)
+	capture := service.NewCaptureService(store, evidence, jobs, objects, auth)
 	e, err := handler.NewPolicyServer(identity, capture, nil, nil, nil, service.NewPolicyService(store, evidence, auth), slog.New(slog.NewJSONHandler(io.Discard, nil)))
 	require.NoError(t, err)
 	processed := make(chan struct{})

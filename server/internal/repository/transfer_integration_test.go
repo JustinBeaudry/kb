@@ -26,7 +26,7 @@ func TestTransferExportAgainstGraph(t *testing.T) {
 	require.NoError(t, err)
 	auth := repository.NewRetrievalRepository(store)
 	evidence := repository.NewEvidenceRepository(store)
-	capture := service.NewCaptureService(store, evidence, repository.NewJobsRepository(store), nil)
+	capture := service.NewCaptureService(store, evidence, repository.NewJobsRepository(store), nil, auth)
 	memory := service.NewMemoryService(store, repository.NewMemoryRepository(store), auth, evidence, capture)
 	transfer, err := service.NewTransferService(store, repository.NewTransferRepository(store), auth, bytes.Repeat([]byte{3}, 32))
 	require.NoError(t, err)

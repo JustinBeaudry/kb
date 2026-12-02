@@ -7,8 +7,8 @@ import (
 	"github.com/JustinBeaudry/kb/server/internal/domain"
 )
 
-// StatusGrants reads the authoritative current grant snapshot for a client.
-type StatusGrants interface {
+// GrantSnapshotReader reads the authoritative current grant snapshot for a client.
+type GrantSnapshotReader interface {
 	Snapshot(context.Context, Tx, domain.Principal, domain.Scope) (RetrievalSnapshot, error)
 }
 
@@ -17,7 +17,7 @@ type StatusGrants interface {
 // lists no other client and offers no administration.
 type StatusService struct {
 	tx     Transactor
-	grants StatusGrants
+	grants GrantSnapshotReader
 	gaps   []string
 	dreams DreamingStatusSource
 	budget DreamingBudgetStatus
@@ -41,7 +41,7 @@ func (s *StatusService) WithDreaming(dreams DreamingStatusSource, budget Dreamin
 
 // NewStatusService records composition-level capability gaps. Backup/restore
 // recovery is always reported unavailable until O2 qualifies it.
-func NewStatusService(tx Transactor, grants StatusGrants, gaps ...string) *StatusService {
+func NewStatusService(tx Transactor, grants GrantSnapshotReader, gaps ...string) *StatusService {
 	return &StatusService{tx: tx, grants: grants, gaps: append([]string{"recovery_unavailable"}, gaps...)}
 }
 func (s *StatusService) Status(ctx context.Context, p domain.Principal) (domain.Status, error) {

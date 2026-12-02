@@ -29,7 +29,7 @@ func TestNewerPublicationSupersedesPriorRevisionInRetrieval(t *testing.T) {
 	agent, err := identity.EnrollHost(t.Context(), service.EnrollInput{ClientID: "agent", Role: domain.RoleAgent, ProjectIDs: []string{"demo"}, Capabilities: []string{"candidate:write", "retrieval:read", "evidence:read"}})
 	require.NoError(t, err)
 	seedCapturePolicy(t, store, domain.Policy{Revision: "p1", SpoolLimitBytes: service.MaxArtifactBytes})
-	capture := service.NewCaptureService(store, evidence, jobs, objects)
+	capture := service.NewCaptureService(store, evidence, jobs, objects, auth)
 	host := service.NewHostCaptureService(store, evidence, jobs, objects, owners)
 	verifyRepo := repository.NewVerificationRepository(store)
 	verify := service.NewVerificationService(store, verifyRepo, repository.NewPublicationRepository(store), owners, evidence, host)
