@@ -1,0 +1,55 @@
+name: GitHub Pages
+on:
+  push:
+    branches: [main]
+    paths:
+      - 'site/**'
+      - 'docs/brand/kb-mark.png'
+      - '.github/workflows/pages.yml'
+  workflow_dispatch:
+
+permissions: {}
+concurrency:
+  group: github-pages
+  cancel-in-progress: false
+
+jobs:
+  build:
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Stage public site
+        shell: bash
+        run: |
+          mkdir "$RUNNER_TEMP/pages"
+          git archive HEAD:site | tar -x -C "$RUNNER_TEMP/pages"
+          if [[ -n "$(find "$RUNNER_TEMP/pages" -type l -print -quit)" ]]; then
+            echo "::error::The Pages artifact must contain regular files and directories."
+            exit 1
+          fi
+          mkdir -p "$RUNNER_TEMP/pages/assets"
+          cp docs/brand/kb-mark.png "$RUNNER_TEMP/pages/assets/kb-mark.png"
+      - uses: actions/upload-pages-artifact@fc324d3547104276b827a68afc52ff2a11cc49c9 # v5.0.0
+        with:
+          path: ${{ runner.temp }}/pages
+
+  deploy:
+    needs: build
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    permissions:
+      pages: write
+      id-token: write
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - name: Deploy to GitHub Pages
+        id: deployment
+        uses: actions/deploy-pages@368f82528645a54fb793d4d04e342629a3f51346 # v5.0.1

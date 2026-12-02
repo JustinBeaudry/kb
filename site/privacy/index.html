@@ -1,0 +1,36 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="description" content="How KB Web Clipper handles page content, local drafts, sign-in and clips you send to your KB server.">
+  <title>KB Web Clipper privacy policy</title>
+  <link rel="icon" type="image/png" href="../assets/kb-mark.png">
+  <link rel="stylesheet" href="../styles.css">
+</head>
+<body>
+  <a class="skip-link" href="#policy">Skip to policy</a>
+  <header class="site-header shell">
+    <a class="brand" href="../" aria-label="KB home"><img src="../assets/kb-mark.png" alt="" width="46" height="46"><span>KB</span></a>
+    <nav class="site-nav" aria-label="Main navigation">
+      <a href="../#clipper">Web Clipper</a>
+      <a href="https://github.com/JustinBeaudry/kb/issues">Support</a>
+    </nav>
+  </header>
+  <main id="policy" class="policy">
+    <h1>KB Web Clipper privacy policy</h1>
+    <p>KB Web Clipper lets you save an article or text selection to a project on the KB server you choose.</p>
+    <h2>When you open the clipper</h2>
+    <p>Opening the connected extension on a supported page reads the page URL, title, article text and any selection. The clipper creates an editable Markdown draft in your Chrome profile. When you select text, the draft can contain both the selection and the full article so you can switch between them. The Markdown can include the author, site, publication date and clipping time. Your edits, project choice and optional note are saved with the draft.</p>
+    <h2>What reaches your server</h2>
+    <p>When you choose <strong>Clip to KB</strong>, the extension sends your chosen Markdown, the source URL, page title, project identifier and any note to the KB server you configured. It includes a content checksum and the project's capture policy revision so the server can validate the submission. The extension saves a receipt in your profile when the server accepts the clip.</p>
+    <p>The server operator controls who can access the project, how long submitted clips are retained and which tools can process them. If someone else administers your KB, ask them about those settings before sending sensitive content.</p>
+    <h2>How you connect</h2>
+    <p>The extension asks Chrome for permission to contact the KB server address you enter. It uses that server for sign-in, checking project access and sending clips. Chrome stores connection and project settings, client registration details and access credentials in extension storage in your profile. Temporary sign-in state is kept in session storage. For a local development server, you may choose to enter a collector token.</p>
+    <h2>Your controls</h2>
+    <p>You can edit the Markdown and select the destination project before sending. <strong>Disconnect</strong> clears the active connection credentials. Local drafts, receipts and project preferences can remain after you disconnect. Removing the extension clears its local extension data. Contact your KB administrator to revoke a server grant or request deletion of clips already sent.</p>
+    <p>KB Web Clipper uses information obtained through Chrome APIs in accordance with the Chrome Web Store User Data Policy, including its Limited Use requirements.</p>
+    <p>For questions about the extension's privacy practices, contact the maintainer through the <a href="https://github.com/JustinBeaudry/kb/issues">KB support page</a>. Issues are public, so keep clip contents and credentials private.</p>
+  </main>
+</body>
+</html>
