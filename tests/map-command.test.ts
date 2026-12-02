@@ -1,7 +1,7 @@
 import { describe, it, expect, afterEach } from "bun:test";
 import { join } from "node:path";
 import { tmpdir } from "./fixtures/tmp";
-import { existsSync, mkdirSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs";
+import { chmodSync, existsSync, mkdirSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { parseEnvelope } from "../src/lib/envelope";
 
 const vaults: string[] = [];
@@ -31,7 +31,7 @@ async function run(
   argv: string[],
   env: Record<string, string> = {}
 ): Promise<{ stdout: string; stderr: string; exitCode: number }> {
-  const proc = Bun.spawn(["bun", "src/cli.ts", "map", ...argv], {
+  const proc = Bun.spawn([process.execPath, "src/cli.ts", "map", ...argv], {
     stdout: "pipe",
     stderr: "pipe",
     env: { ...process.env, KB_VAULT: vault, ...env },
@@ -105,12 +105,13 @@ describe("map command", () => {
         `# Bulk ${i}\n\n## One\ntext\n\n## Two\ntext\n`
       );
     }
-    const { stdout, exitCode } = await run(vault, ["--budget", "1024"]);
+    const { stdout, exitCode } = await run(makeVault(), ["--budget", "1024", "-p", vault]);
     expect(exitCode).toBe(0);
     expect(new TextEncoder().encode(stdout).length).toBeLessThanOrEqual(1024);
     const env = parseEnvelope(stdout);
     expect(env.policy.map_tier).toBe(3);
     expect(JSON.stringify(env.policy.suggestions ?? [])).toContain("kb map");
+    expect(env.policy.suggestions?.join(" ")).toContain("--vault-path");
   });
 
   it("section-only candidates under tight budget fall back to parent pages, never a silent empty envelope", async () => {
@@ -281,5 +282,58 @@ describe("map command", () => {
     const { exitCode, stdout } = await run("/tmp/kb-map-missing-" + Date.now(), []);
     expect(exitCode).not.toBe(0);
     expect(stdout).toBe("");
+  });
+});
+
+function fakeQmd(vault: string, registeredRoot: string) {
+  const bin = join(vault, "bin");
+  const log = join(bin, "calls");
+  mkdirSync(bin);
+  const shim = join(bin, "qmd");
+  writeFileSync(shim, `#!/bin/sh
+printf '%s\\n' "$*" >> "$QMD_TEST_LOG"
+case "$1 $2" in
+  "collection list") echo "my-notes (qmd://my-notes/)" ;;
+  "collection show") echo "  Path:     $QMD_TEST_ROOT" ;;
+  *) printf '%s\\n' '[{"file":"qmd://elsewhere/auth.md"},{"file":"qmd://my-notes/deploy.md","snippet":"wiki/auth.md"},{"file":"qmd://my-notes/missing.md"}]' ;;
+esac
+`);
+  chmodSync(shim, 0o755);
+  return { env: { PATH: bin + ":/usr/bin:/bin", QMD_TEST_ROOT: registeredRoot, QMD_TEST_LOG: log }, log };
+}
+
+describe("map optional QMD fallback", () => {
+  it("returns a deterministic body match without starting QMD", async () => {
+    const vault = makeVault();
+    const qmd = fakeQmd(vault, join(vault, "wiki"));
+    const { stdout, exitCode } = await run(vault, ["canary"], qmd.env);
+    expect(exitCode).toBe(0);
+    expect(parseEnvelope(stdout).chunks.map((c) => c.node_id)).toEqual(["wiki/deploy.md"]);
+    expect(existsSync(qmd.log)).toBe(false);
+  });
+
+  it("uses only the registered wiki collection and resolves file fields against the tree", async () => {
+    const vault = makeVault();
+    const qmd = fakeQmd(vault, join(vault, "wiki"));
+    const { stdout, exitCode } = await run(vault, ["rollout strategy"], qmd.env);
+    expect(exitCode).toBe(0);
+    expect(parseEnvelope(stdout).chunks.map((c) => c.node_id)).toEqual(["wiki/deploy.md"]);
+    const calls = readFileSync(qmd.log, "utf8").split("\n");
+    const searches = calls.filter((c) => c.startsWith("search "));
+    expect(searches).toHaveLength(1);
+    expect(searches[0]).toContain("--collection=my-notes");
+    expect(searches[0]).toContain("--json");
+    expect(searches[0]).toContain("rollout strategy");
+  });
+
+  it("never sends a query to a whole-vault or unrelated collection", async () => {
+    for (const broad of [true, false]) {
+      const vault = makeVault();
+      const qmd = fakeQmd(vault, broad ? vault : makeVault());
+      const { stdout, exitCode } = await run(vault, ["rollout strategy"], qmd.env);
+      expect(exitCode).toBe(0);
+      expect(parseEnvelope(stdout).policy.no_results).toBe(true);
+      expect(readFileSync(qmd.log, "utf8")).not.toContain("rollout strategy");
+    }
   });
 });

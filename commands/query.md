@@ -4,11 +4,10 @@ description: Answer a question from KB evidence without changing knowledge
 argument-hint: "<question>"
 ---
 
-# Query the vault
-
-Load the registered `kb` skill, then read `references/query.md` from that skill's
-directory for the user's question. If no question was supplied, ask for it.
-
-Follow `kb map` → select nodes → `kb get-node`, or direct `kb get` for a known
-page. Cite evidence, disclose uncertainty and leave knowledge unchanged.
-This slash command is optional; natural-language questions use the same guide.
+If the user supplied no question, ask for it. Use the registered `kb` skill
+and the requested source. For a known local
+page or literal, use native Grep/Read first when policy permits unlogged direct
+access and the host enforces the authorized curated scope, including symlinks.
+Otherwise use `kb get <page>` or `kb recall "literal"`. For headings and related
+pages, use `kb map "topic"` then `kb get-node <id>`. For a remote query, use
+the authorized project client. Cite the supporting passage and leave knowledge unchanged.

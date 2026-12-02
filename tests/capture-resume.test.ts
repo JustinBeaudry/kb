@@ -413,6 +413,29 @@ describe("hook dispatch", () => {
     expect(JSON.parse(unset).hookSpecificOutput.additionalContext).toContain("Vault Index");
   });
 
+  it("allows a remote profile to advertise on demand without reading local knowledge", async () => {
+    const extra = {
+      KB_REMOTE_PROFILE: "synthetic",
+      KB_REMOTE_ENDPOINT: "https://synthetic.invalid",
+      KB_REMOTE_PROJECT: "synthetic-project",
+      KB_REMOTE_TASK: "synthetic-handoff",
+    };
+    const dir = vault();
+    const context = (out: string): string => JSON.parse(out).hookSpecificOutput.additionalContext;
+    const lazy = context(await runInject(dir, { ...extra, KB_INJECT_MODE: "lazy" }));
+    expect(lazy).toContain("workspace files");
+    expect(lazy).toContain("kb remote search");
+    for (const [name, value] of Object.entries(extra)) {
+      expect(lazy).toContain(name);
+      expect(lazy).not.toContain(value);
+    }
+    expect(lazy).toContain("--mode working");
+    expect(lazy).not.toContain("Architecture");
+    expect(context(await runInject(dir, { ...extra, KB_INJECT_MODE: "lazy", KB_BUDGET: "10" }))).toBe("");
+    expect(context(await runInject(dir, { ...extra, KB_INJECT_MODE: "off" }))).toBe("");
+    expect(context(await runInject(dir, { ...extra, KB_REMOTE_PROJECT: "", KB_INJECT_MODE: "lazy" }))).toBe("");
+  });
+
   it("remote opt-in never falls back to local vault context", async () => {
     const dir = vault();
 

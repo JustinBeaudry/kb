@@ -119,7 +119,7 @@ function fitToBudget(
   const tier3Policy: EnvelopePolicy = {
     ...basePolicy,
     map_tier: 3,
-    suggestions: ["Try: kb map <query>", "Or raise the budget: kb map --budget <bytes>"],
+    suggestions: ["Retry kb map with a narrower query or larger --budget. Keep the same --vault-path if supplied."],
   };
   const minimal = pages.map((c) => ({ ...c, text: c.heading_path?.[0] ?? c.text }));
   const sizeFor = (kept: number): number =>
@@ -173,8 +173,7 @@ export default defineCommand({
     if (query === "") {
       chunks = fullProjection(tree);
     } else {
-      const hints = await qmdSearchHints(query);
-      const set = selectCandidates(tree, query, { vaultPath, qmdHints: hints });
+      const set = selectCandidates(tree, query, { vaultPath });
       chunks = candidateProjection(tree, [
         ...set.exact,
         ...set.tagged,
@@ -182,8 +181,11 @@ export default defineCommand({
         ...set.neighborhood,
         ...set.backlink,
         ...set.lexical,
-        ...(set.qmd ?? []),
       ]);
+      if (chunks.length === 0 && tree.pages.length > 0) {
+        const hints = await qmdSearchHints(vaultPath, query);
+        if (hints) chunks = candidateProjection(tree, hints);
+      }
     }
 
     let wire: string;
@@ -193,8 +195,8 @@ export default defineCommand({
         no_results: true,
         suggestions:
           query === ""
-            ? ["The wiki is empty — add pages under wiki/"]
-            : ["Try a broader query, or: kb recall <query>"],
+            ? ["This vault has no curated wiki pages."]
+            : ["Try a broader heading or search the text with kb recall. Keep the same --vault-path if supplied."],
       });
     } else {
       wire = fitToBudget(chunks, budget.value, basePolicy, tree);

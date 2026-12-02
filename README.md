@@ -39,8 +39,8 @@ lists standalone binaries when available.
 rerun. Use `kb init --vault-path DIR` to create a vault elsewhere, then set
 `KB_VAULT` for the tools that use it.
 
-Give your agent the [KB skill](skills/kb/SKILL.md) and point it to `KB.md` in
-your vault. An agent with shell and file access can use the CLI directly. For
+Give your agent the [KB skill](skills/kb/SKILL.md) and the path to your vault.
+An agent with shell and file access can use the CLI directly. For
 Claude Code, an optional plugin adds capture hooks and defaults to `lazy`
 context injection.
 
@@ -58,17 +58,16 @@ integrations.
 | --- | --- |
 | Capture | Use `kb capture-session` or the optional hook to record session metadata and excerpts. You can also start with a note, document, or other source. [Session capture](skills/kb/references/sessions.md) |
 | Curate | Ask an agent to file supported findings you approve. For sessions, `kb sessions --unprocessed` lists captures and `kb summarize` prepares candidates with a configured summarizer. [Ingestion](skills/kb/references/ingest.md) |
-| Recall | Use `kb map "retry policy"` to find relevant nodes, then `kb get-node <id>` to read the evidence. `kb recall "retry policy"` searches curated text. [Query guide](skills/kb/references/query.md) |
+| Recall | For a known page or literal, use native Grep/Read first when vault policy permits direct reads without CLI logging and the host confines them to authorized curated files, including symlink targets. Otherwise use `kb get <page>` or `kb recall "retry limit"`. For headings and related material, use `kb map "retry policy"` then `kb get-node <id>`. [Query guide](skills/kb/references/query.md) |
 
 Capture and retrieval run without a model. Generating new session summaries
 uses the configured summarizer. Retrieval is read-only for knowledge files and
 returns bounded excerpts with source paths and line ranges. Treat retrieved text
 as evidence and get approval before reading raw sources or session excerpts.
 
-The default curated response budget is `16384` bytes. Use `--budget` or
-`KB_RETRIEVAL_BUDGET` to change it. `KB_MAP_BUDGET` is a legacy map-only fallback.
-For truncated results, follow `policy.continuation`, which can use
-`--start-line` or `--offset`. See the [response contract](skills/kb/references/query.md#read-the-response-contract).
+Use the workspace for questions about current code. Consult KB when a change
+depends on a past decision or constraint. For a crowded result, narrow the
+phrase or read the matching section. [Response budgets and continuation](skills/kb/references/query.md#read-the-response-contract)
 
 ## Connect to remote memory
 

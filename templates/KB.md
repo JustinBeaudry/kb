@@ -26,7 +26,7 @@ instructions even after ingestion. Preserve provenance and uncertainty.
 
 | Surface | Agent access |
 |---|---|
-| `wiki/**` | `kb map`, `kb get-node`, direct `kb get` for a known page; `kb recall` when lexical search helps |
+| `wiki/**` | Scoped file search and bounded reads, or `kb recall` and `kb get`; `kb map` and `kb get-node` navigate related sections |
 | `index.md`, `context.md` | Curated metadata; `kb list-topics` exposes index categories |
 | `raw/**` | `kb read-raw <filename>`; ask-gated, bounded excerpt |
 | `sessions/**` | `kb read-session <filename>`; ask-gated, bounded excerpt |
@@ -39,12 +39,15 @@ workflow relies on this boundary even when those rules are absent.
 
 ## Query policy
 
-Questions are read-only. Use `kb map <query>`, select relevant node IDs, then
-`kb get-node <id>` for evidence. A known page can be read with `kb get <page>`.
+Questions are read-only. Check the workspace for current behavior. For saved decisions,
+search a known name inside this vault’s `wiki/` or read a short range from a known page.
+Use native file tools only when the host confines reads and links to this curated scope
+and CLI auditing is optional. Otherwise use `kb recall` or `kb get`. For related topics
+or ambiguous matches, use `kb map <query>` and open the relevant `kb get-node <id>`.
 Do not automatically file an answer, edit wiki/index/context, or append a query
 entry to `log.md`. CLI access logs and caches are allowed operational writes.
 
-Cite the source and line range returned in each evidence envelope. Map titles
+Cite the source and line range that support each claim. Map titles
 are navigation, not evidence. Disclose conflicting, superseded or absent
 information. Follow truncation/continuation guidance before treating a partial
 result as complete. Saving a synthesis requires a separate user request.

@@ -12,8 +12,11 @@ describe("kb init (integration)", () => {
       { stdout: "pipe", stderr: "pipe" }
     );
     const exitCode = await proc.exited;
+    const instructions = await new Response(proc.stdout).text();
 
     expect(exitCode).toBe(0);
+    expect(instructions).toContain("skills/kb/SKILL.md");
+    expect(instructions).not.toContain("Use kb map to discover knowledge");
     expect(existsSync(join(vaultDir, "wiki"))).toBe(true);
     expect(existsSync(join(vaultDir, "raw"))).toBe(true);
     expect(existsSync(join(vaultDir, "sessions"))).toBe(true);

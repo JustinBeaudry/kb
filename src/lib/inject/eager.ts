@@ -1,20 +1,12 @@
-import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { byteLength } from "../bytes";
+import { readWikiFileNoFollow } from "../wiki-read";
 
 export interface EagerInput {
   vaultPath: string;
   budget: number;
   /** Optional one-line nudge, appended after curated content within budget. */
   nudge?: string | null;
-}
-
-function readSafely(path: string): string | null {
-  try {
-    return readFileSync(path, "utf-8");
-  } catch {
-    return null;
-  }
 }
 
 function appendIfFits(current: string, section: string, budget: number): string {
@@ -33,7 +25,7 @@ export function buildEagerContext({ vaultPath, budget, nudge }: EagerInput): str
 
   let ctx = "";
 
-  const contextBody = readSafely(join(vaultPath, "context.md"));
+  const contextBody = readWikiFileNoFollow(join(vaultPath, "context.md"), budget);
   if (contextBody !== null) {
     ctx = appendIfFits(
       ctx,
@@ -42,7 +34,7 @@ export function buildEagerContext({ vaultPath, budget, nudge }: EagerInput): str
     );
   }
 
-  const indexBody = readSafely(join(vaultPath, "index.md"));
+  const indexBody = readWikiFileNoFollow(join(vaultPath, "index.md"), budget - byteLength(ctx));
   if (indexBody !== null) {
     const section = ctx
       ? `### Index\n${indexBody}`

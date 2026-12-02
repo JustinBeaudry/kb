@@ -94,10 +94,13 @@ Capabilities are reported separately, as the design requires:
 
 ## Remote opt-in for hooks
 
-Without `KB_REMOTE_PROFILE`, the hooks produce exactly the previous local output.
+Without `KB_REMOTE_PROFILE`, the hooks use the selected local injection mode.
 With `KB_REMOTE_PROFILE`, `KB_REMOTE_ENDPOINT` and `KB_REMOTE_PROJECT` (and
 optionally `KB_REMOTE_TASK`) set, `hooks/inject` restores bounded schema-v3 context
-for the explicit profile. That context is labeled as data, not instructions. On
+for the explicit profile by default. Set `KB_INJECT_MODE=lazy` to advertise
+remote memory on demand or `KB_INJECT_MODE=off` to omit startup context. Both
+settings skip credential lookup and retrieval. Explicit `eager` restores scoped
+context, labeled as data. On
 any remote failure the hook returns empty context, never local vault content. The
 bearer comes from the OS credential store registered with `kb remote
 credential-set`, never from the environment.

@@ -65,6 +65,23 @@ describe("recall command", () => {
     }
   });
 
+  it("cites each source line once while preserving context and a match in every excerpt", async () => {
+    const vault = makeVault();
+    const lines = ["heading", "before", "needle one", "between", "needle two", "needle three", "tail", "last", "more"];
+    writeFileSync(join(vault, "wiki", "cluster.md"), lines.join("\n"));
+    const { stdout, exitCode } = await run(vault, "needle");
+    expect(exitCode).toBe(0);
+    const { chunks } = parseEnvelope(stdout);
+    expect(chunks).toHaveLength(3);
+    expect(chunks.flatMap(chunk => chunk.text.split("\n"))).toEqual(lines);
+    for (const chunk of chunks) {
+      const [start, end] = chunk.line_range;
+      expect(chunk.text).toBe(lines.slice(start - 1, end).join("\n"));
+      expect(chunk.text).toContain("needle");
+      expect(chunk.source).toBe("wiki/cluster.md");
+    }
+  });
+
   it("does not return results from sessions/ or raw/", async () => {
     const vault = makeVault();
     const { stdout } = await run(vault, "OAuth2");
