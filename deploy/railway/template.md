@@ -45,6 +45,8 @@ For self-hosting, use the same images with [Docker Compose](../compose.yaml) and
 
 ## Template maintainer
 
+Set the Marketplace card image in the Railway template editor using the [approved transparent KB mark](https://raw.githubusercontent.com/JustinBeaudry/kb/490400e82a6f54ec4b25209d693ec47020c52016/docs/brand/kb-mark.png).
+
 Generate the deployment variables without including the reference project's values.
 
 ```sh
