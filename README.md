@@ -7,6 +7,18 @@ so your agents can pick up work across sessions. Start with a local Markdown
 vault you can edit in Obsidian or a text editor. A separate, self-hosted memory
 service lets authorized AI clients share knowledge across tools.
 
+## Deploy on Railway
+
+[![Deploy on Railway](https://railway.com/button.svg)](https://railway.com/new/template/kb-private-knowledge-base?utm_medium=integration&utm_source=button&utm_campaign=kb)
+
+1. Deploy into a new Railway project. The template provisions the HTTPS API,
+   private worker, Neo4j, and persistent storage.
+2. Follow the [Railway setup guide](https://github.com/JustinBeaudry/kb/blob/d03cf9a841206a1754f682e35a52db852ee8318c/deploy/railway/template.md)
+   to configure your backup keyring. Run the installer from the
+   [matching source revision](https://github.com/JustinBeaudry/kb/tree/d03cf9a841206a1754f682e35a52db852ee8318c)
+   to create your first KB project and verify access.
+3. Use the API's HTTPS URL to [connect your AI tools](#connect-to-remote-memory).
+
 ## Get started locally
 
 Install [Bun](https://bun.sh), then clone and initialize KB.
