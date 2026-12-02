@@ -1,0 +1,80 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <meta name="theme-color" content="#f8f7f0">
+    <meta name="description" content="Keep project decisions, findings, and their sources in a Markdown vault. Connect your AI tools to a shared, self-hosted KB when you need it.">
+    <title>KB · Memory your AI tools can build on</title>
+    <link rel="icon" type="image/png" href="./assets/kb-mark.png">
+    <link rel="stylesheet" href="./styles.css">
+  </head>
+  <body>
+    <a class="skip-link" href="#main">Skip to content</a>
+    <header class="site-header shell">
+      <a class="brand" href="./" aria-label="KB home"><img src="./assets/kb-mark.png" alt="" width="46" height="46"><span>KB</span></a>
+      <nav class="site-nav" aria-label="Main navigation">
+        <a href="#clipper">Web Clipper</a>
+        <a href="https://github.com/JustinBeaudry/kb">GitHub <span aria-hidden="true">↗</span></a>
+      </nav>
+    </header>
+
+    <main id="main">
+      <section class="hero shell" aria-labelledby="hero-heading">
+        <div class="hero-copy">
+          <h1 id="hero-heading">Memory your AI tools can <em>build on.</em></h1>
+          <p>Keep project decisions, findings, and their sources in a local Markdown vault. Self-host a KB server to share that knowledge across AI tools and sessions.</p>
+          <div class="actions">
+            <a class="button primary" href="https://github.com/JustinBeaudry/kb#get-started-locally">Set up locally <span aria-hidden="true">→</span></a>
+            <a class="button secondary" href="https://railway.com/new/template/kb-private-knowledge-base">Deploy on Railway <span aria-hidden="true">↗</span></a>
+          </div>
+        </div>
+
+        <figure class="notebook" aria-label="Example of a project note with its source">
+          <div class="note">
+            <div class="note-header">
+              <img src="./assets/kb-mark.png" alt="" width="37" height="37">
+              <span>Project notebook</span>
+            </div>
+            <div class="note-content">
+              <p class="file-name">vault-setup.md</p>
+              <h2>Where does the vault live?</h2>
+              <p>By default, <code>kb init</code> creates the vault in <code>~/kb</code>. Set <code>KB_VAULT</code> to use another location.</p>
+            </div>
+            <div class="note-source"><span>Source</span><a href="https://github.com/JustinBeaudry/kb#get-started-locally">KB setup guide <span aria-hidden="true">↗</span></a></div>
+          </div>
+        </figure>
+      </section>
+
+      <section class="workflow shell" aria-labelledby="workflow-heading">
+        <h2 id="workflow-heading">From source to shared memory</h2>
+        <dl class="steps">
+          <div><dt>Capture</dt><dd>Start with a document, a note, or an excerpt from a session you want to keep.</dd></div>
+          <div><dt>Curate</dt><dd>Choose the findings worth keeping. An agent files the ones you approve alongside their sources.</dd></div>
+          <div><dt>Recall</dt><dd>Ask your agent a question. It can retrieve the relevant passage and show you where it came from.</dd></div>
+        </dl>
+      </section>
+
+      <section id="clipper" class="clipper shell" aria-labelledby="clipper-heading">
+        <div class="clipper-copy">
+          <h2 id="clipper-heading">KB Web Clipper</h2>
+          <p>Save a page or selection from Chrome. Review the Markdown, choose a project, and send it to your KB server. An authorized agent can then turn the queued clip into findings for review.</p>
+          <a class="button lime" href="https://github.com/JustinBeaudry/kb/tree/main/integrations/chrome-clipper#install">Clipper setup <span aria-hidden="true">↗</span></a>
+        </div>
+        <figure class="clipper-preview">
+          <a href="./assets/clipper-selection.png" aria-label="View full-size screenshot of KB Web Clipper">
+            <img loading="lazy" src="./assets/clipper-selection.png" width="1280" height="800" alt="KB Web Clipper previews a selected passage from a rain garden field guide as Markdown for the garden research project.">
+          </a>
+        </figure>
+      </section>
+    </main>
+
+    <footer class="site-footer shell">
+      <a class="brand" href="./" aria-label="KB home"><img src="./assets/kb-mark.png" alt="" width="34" height="34"><span>KB</span></a>
+      <nav class="site-nav" aria-label="Footer navigation">
+        <a href="https://github.com/JustinBeaudry/kb/issues">Support</a>
+        <a href="./privacy/">Privacy policy</a>
+      </nav>
+    </footer>
+  </body>
+</html>
