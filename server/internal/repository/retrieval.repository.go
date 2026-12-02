@@ -182,6 +182,9 @@ type eligibilityRecord struct {
 }
 
 func (r *RetrievalRepository) records(ctx context.Context, tx domain.Tx, ids []string) (map[string]eligibilityRecord, error) {
+	if len(ids) == 0 {
+		return nil, nil
+	}
 	rows, e := r.query(ctx, tx, `UNWIND $ids AS id MATCH (c:ClaimRevision {id:id}) WHERE c.data IS NOT NULL CALL (c) { OPTIONAL MATCH (p:Publication {claimRevision:c.id,valid:true}) RETURN p LIMIT 2 } CALL (c) { OPTIONAL MATCH (c)-[:VERIFIED_BY]->(v:Verification) WHERE v.outcome='supported' RETURN v ORDER BY v.id LIMIT 1 } RETURN c.data,c.status,coalesce(c.valid,false),EXISTS { MATCH (:Tombstone {id:c.id}) } OR EXISTS { MATCH (:Tombstone {id:c.claimID}) } OR EXISTS {MATCH (:SessionTombstone {projectID:c.projectID,id:c.sessionID})} OR EXISTS {MATCH (:TaskTombstone {projectID:c.projectID,id:c.taskID})},c.clientID,CASE WHEN size(p.supportRevisions)<=1000 THEN p.supportRevisions ELSE null END,p.sharingScope,p.generalizedText,v.data`, map[string]any{"ids": ids})
 	if e != nil {
 		return nil, e
