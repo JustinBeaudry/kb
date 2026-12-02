@@ -1,13 +1,17 @@
 :root {
   color-scheme: light dark;
-  --background: #f8faf7;
+  /* Brand colors from docs/brand/README.md. */
+  --brand-teal: #037176;
+  --brand-lime: #bee239;
+  --brand-ink: #10292b;
+  --background: #f5faf9;
   --surface: #fff;
-  --foreground: #16251f;
-  --muted: #4c6559;
-  --border: #b2c4b8;
-  --accent: #235843;
+  --foreground: var(--brand-ink);
+  --muted: #446366;
+  --border: #9fb9b8;
+  --accent: var(--brand-teal);
   --on-accent: #fff;
-  --selected: #e1eee6;
+  --selected: #deeeeb;
   --error: #8b3827;
   font-family: system-ui, sans-serif;
   font-size: 13px;
@@ -15,14 +19,14 @@
 
 @media (prefers-color-scheme: dark) {
   :root {
-    --background: #14201a;
-    --surface: #1d2b24;
-    --foreground: #eef5ef;
-    --muted: #adbeaf;
-    --border: #5d7768;
-    --accent: #aee1c2;
-    --on-accent: #15291d;
-    --selected: #293f32;
+    --background: #112024;
+    --surface: #182c30;
+    --foreground: #eff9f7;
+    --muted: #b1c9c7;
+    --border: #577b7d;
+    --accent: var(--brand-lime);
+    --on-accent: var(--brand-ink);
+    --selected: #233e43;
     --error: #ffbba9;
   }
 }
@@ -54,7 +58,7 @@ button { font-weight: 650; cursor: pointer; }
 button:disabled, input:disabled { opacity: .58; cursor: default; }
 button:not(:disabled):hover, .mode button[aria-pressed="true"] { background: var(--selected); }
 button.primary { background: var(--accent); color: var(--on-accent); border-color: var(--accent); }
-button.primary:not(:disabled):hover { filter: brightness(.9); }
+button.primary:not(:disabled):hover { background: var(--accent); filter: brightness(.9); }
 .text-button { background: transparent; color: var(--muted); border-color: transparent; }
 :focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
 .status { margin: 0 0 8px; color: var(--muted); overflow-wrap: anywhere; min-height: 0; }
