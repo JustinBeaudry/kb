@@ -165,12 +165,27 @@ func TestQualifiedGraphSchemaRerun(t *testing.T) {
 	store, _ := graphFixture(t)
 	_, err := query(t.Context(), store, "CREATE (:Claim {id:'stable', head:'immutable-revision'})", nil)
 	require.NoError(t, err)
+	// Simulate a database created before used refresh tokens were indexed by grant.
+	_, err = query(t.Context(), store, "DROP INDEX oauth_used_refresh_grant IF EXISTS", nil)
+	require.NoError(t, err)
+	_, err = query(t.Context(), store, "CREATE (:OAuthUsedRefresh {digest:'existing',grantID:'g'})", nil)
+	require.NoError(t, err)
 	for range 2 {
 		require.NoError(t, store.migrate(t.Context()))
 	}
 	rows, err := query(t.Context(), store, "MATCH (c:Claim {id:'stable'}) RETURN c.head", nil)
 	require.NoError(t, err)
 	assert.Equal(t, "immutable-revision", rows[0].Values[0])
+	_, err = query(t.Context(), store, "CALL db.awaitIndexes(30)", nil)
+	require.NoError(t, err)
+	rows, err = query(t.Context(), store, `SHOW RANGE INDEXES YIELD name,labelsOrTypes,properties,state WHERE name='oauth_used_refresh_grant' RETURN labelsOrTypes,properties,state`, nil)
+	require.NoError(t, err)
+	require.Len(t, rows, 1)
+	assert.Equal(t, []any{[]any{"OAuthUsedRefresh"}, []any{"grantID"}, "ONLINE"}, rows[0].Values)
+	rows, err = query(t.Context(), store, "MATCH (u:OAuthUsedRefresh {grantID:'g'}) RETURN u.digest", nil)
+	require.NoError(t, err)
+	require.Len(t, rows, 1)
+	assert.Equal(t, "existing", rows[0].Values[0])
 }
 
 // A stopped server must never acknowledge a transaction or disclose credentials.

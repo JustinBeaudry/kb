@@ -75,3 +75,9 @@ var OwnerJudgmentReview string
 
 //go:embed 018_clips.cypher
 var Clips string
+
+// OAuthUsedRefreshGrant is a rebuildable lookup index. It does not alter
+// the stored grant format or the supervisor's archive compatibility digest.
+//
+//go:embed 019_oauth_used_refresh_grant.cypher
+var OAuthUsedRefreshGrant string
