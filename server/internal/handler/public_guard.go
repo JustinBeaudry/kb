@@ -109,6 +109,7 @@ func (g *publicAPIGuard) release(key [32]byte) {
 }
 
 func (g *publicAPIGuard) ServeHTTP(w http.ResponseWriter, r *http.Request) {
+	w.Header().Set("Cache-Control", "no-store")
 	started := g.now()
 	bearer, ok := bearerHeader(r.Header)
 	// Mirror the existing IdentityService's cheap rejection rules. Actual token

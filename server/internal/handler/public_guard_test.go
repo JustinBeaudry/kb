@@ -119,6 +119,7 @@ func TestPublicGuardKeepsCredentialLookupInsideMaintenance(t *testing.T) {
 			h := GuardPublicAPI(platform.AdmittedHandler(a, "api", e), guardLogger())
 			response := httptest.NewRecorder()
 			h.ServeHTTP(response, guardRequest())
+			assert.Equal(t, "no-store", response.Header().Get("Cache-Control"))
 			if closed {
 				assert.Equal(t, 503, response.Code)
 				assert.Zero(t, auth.Load())
@@ -157,6 +158,7 @@ func TestPublicGuardBoundsBurstAndRefillsEightPerSecond(t *testing.T) {
 		h.ServeHTTP(response, r)
 		assert.Equal(t, 429, response.Code)
 		assert.Equal(t, "1", response.Header().Get("Retry-After"))
+		assert.Equal(t, "no-store", response.Header().Get("Cache-Control"))
 		assert.Less(t, response.Body.Len(), 1024)
 		var p Problem
 		require.NoError(t, json.Unmarshal(response.Body.Bytes(), &p))

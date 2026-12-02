@@ -31,6 +31,7 @@ func RefuseAPIMaintenance(logger *slog.Logger) http.HandlerFunc {
 		}
 		detail := problemFor(domain.ErrMaintenance)
 		retry := maintenanceRetrySeconds
+		w.Header().Set("Cache-Control", "no-store")
 		w.Header().Set("X-Request-Id", id)
 		w.Header().Set("Content-Type", "application/json; charset=UTF-8")
 		w.Header().Set("Retry-After", strconv.Itoa(maintenanceRetrySeconds))

@@ -31,6 +31,7 @@ func TestProtectedResourceMetadataIsServedBeforeTheGuard(t *testing.T) {
 	assert.Equal(t, "application/json", rec.Header().Get("Content-Type"))
 	assert.Equal(t, "*", rec.Header().Get("Access-Control-Allow-Origin"))
 	assert.Equal(t, "nosniff", rec.Header().Get("X-Content-Type-Options"))
+	assert.Equal(t, "public, max-age=3600", rec.Header().Get("Cache-Control"))
 	var doc map[string]any
 	require.NoError(t, json.Unmarshal(rec.Body.Bytes(), &doc))
 	// RFC 9728 §3.3: the resource must be the identifier the address was
@@ -57,6 +58,32 @@ func TestProtectedResourceMetadataIsServedBeforeTheGuard(t *testing.T) {
 	api.ServeHTTP(post, httptest.NewRequest(http.MethodPost, MCPResourceMetadataPath, nil))
 	assert.Equal(t, http.StatusMethodNotAllowed, post.Code)
 	assert.Equal(t, "GET, HEAD, OPTIONS", post.Header().Get("Allow"))
+}
+
+func TestPrivateAPIAndMCPResponsesForbidCaching(t *testing.T) {
+	for _, path := range []string{"/v1/status", RemoteMCPPath} {
+		for _, tc := range []struct {
+			name   string
+			bearer string
+			status int
+		}{
+			{"success", guardPrefix + "0000000000000001", http.StatusOK},
+			{"missing credentials", "", http.StatusUnauthorized},
+		} {
+			t.Run(path+"/"+tc.name, func(t *testing.T) {
+				var reached atomic.Int64
+				api := discoveryAPI(&reached)
+				req := httptest.NewRequest(http.MethodPost, path, nil)
+				if tc.bearer != "" {
+					req.Header.Set("Authorization", "Bearer "+tc.bearer)
+				}
+				rec := httptest.NewRecorder()
+				api.ServeHTTP(rec, req)
+				require.Equal(t, tc.status, rec.Code)
+				assert.Equal(t, "no-store", rec.Header().Get("Cache-Control"))
+			})
+		}
+	}
 }
 
 func TestMCPUnauthorizedPointsToResourceMetadata(t *testing.T) {
