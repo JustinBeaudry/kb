@@ -1,5 +1,7 @@
 # KB
 
+<img src="docs/brand/kb-mark.png" width="96" height="96" alt="KB logo">
+
 KB is a local Markdown knowledge vault for people and agents. Read and edit it
 in Obsidian or a text editor; retrieve the same knowledge through a CLI that
 returns source paths, line ranges and bounded evidence. Shell and file access
