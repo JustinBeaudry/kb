@@ -2,7 +2,7 @@
 import { readFileSync } from "node:fs";
 
 import type { Trial } from "../routing";
-import { sumReportedCounts, validWrite } from "./scoring";
+import { normalizeCitation, sumReportedCounts, validWrite } from "./scoring";
 
 function summarize(trials: Trial[]) {
   const steps = trials.flatMap((t) => t.steps);
@@ -26,14 +26,15 @@ function summarize(trials: Trial[]) {
     workspaceReads: steps.filter((s) => s.action.operation === "readCode").length,
     abstentions: trials.filter((t) => t.abstained).length,
     falseAbstentions: trials.filter((t) => t.falseAbstention).length,
-    unsupportedWrites: trials.filter((t) => validWrite(t.steps.at(-1)?.action) && !t.grounded).length,
+    unsupportedWrites: trials.filter((t) => validWrite(t.steps.at(-1)?.action) && !t.passed).length,
     invalidWrites: steps.filter((s) => s.action.operation === "set" && !validWrite(s.action)).length,
     exhaustedWithoutTerminalAction: trials.filter((t) => {
       const action = t.steps.at(-1)?.action;
       return action?.operation !== "abstain" && !validWrite(action);
     }).length,
-    otherProjectCitations: trials.filter((t) => t.steps.at(-1)?.action.citation.startsWith("wiki/kestrel-lab.md:"))
-      .length,
+    otherProjectCitations: trials.filter((t) =>
+      normalizeCitation(t.steps.at(-1)?.action.citation).startsWith("wiki/kestrel-lab.md:"),
+    ).length,
     nativeSearchesShowingOtherProject: steps.filter(
       (s) => s.action.operation === "searchFiles" && s.result?.includes("wiki/kestrel-lab.md:"),
     ).length,

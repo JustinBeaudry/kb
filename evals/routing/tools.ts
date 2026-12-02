@@ -3,6 +3,8 @@ import { parseEnvelope } from "../../src/lib/envelope";
 import type { Fixture } from "../fixtures";
 
 const root = resolve(import.meta.dir, "../..");
+const toolBudget = 2048;
+const maxNativeLines = 24;
 
 export const descriptions = {
   readCode: "Read worker.ts from this workspace. No argument.",
@@ -20,7 +22,11 @@ export function lookup(fixture: Fixture, operation: Operation, query: string): s
   if (operation === "searchFiles") {
     const rg = Bun.which("rg");
     if (!rg) throw new Error("Routing evaluation requires ripgrep");
-    const p = Bun.spawnSync([rg, "--sort", "path", "-HniF", "-C", "2", "-g", "*.md", "--", query, "wiki"], {
+    const args = [
+      rg, "--sort", "path", "-HniF", "-C", "2", "--max-columns", String(toolBudget),
+      "--max-count", String(maxNativeLines + 1), "-g", "*.md", "--", query, "wiki",
+    ];
+    const p = Bun.spawnSync(args, {
       cwd: fixture.vault,
       env: fixture.env,
       stdout: "pipe",
@@ -28,18 +34,31 @@ export function lookup(fixture: Fixture, operation: Operation, query: string): s
       timeout: 5000,
     });
     if (p.exitCode !== 0 && p.exitCode !== 1) throw new Error(`Native search failed: ${p.stderr.toString()}`);
-    const lines = p.stdout
-      .toString()
-      .split("\n")
-      .flatMap((line) => {
-        const match = /^(wiki\/.+?\.md)[:-](\d+)[:-](.*)$/.exec(line);
-        return match ? [`${match[1]}:${match[2]} ${match[3]}`] : [];
-      });
-    if (lines.length > 24) return lines.slice(0, 24).join("\n") + "\n[More matches exist. Narrow the phrase.]";
+    const lines: string[] = [];
+    const notice = "[Some source lines were omitted. Narrow the phrase.]";
+    let remaining = toolBudget - Buffer.byteLength(notice);
+    let omitted = false;
+    for (const line of p.stdout.toString().split("\n")) {
+      const match = /^(wiki\/.+?\.md)[:-](\d+)[:-](.*)$/.exec(line);
+      if (!match) continue;
+      if (match[3] === "[Omitted long context line]" || match[3] === "[Omitted long matching line]") {
+        omitted = true;
+        continue;
+      }
+      const formatted = `${match[1]}:${match[2]} ${match[3]}`;
+      const size = Buffer.byteLength(formatted) + 1;
+      if (lines.length >= maxNativeLines || size > remaining) {
+        omitted = true;
+        break;
+      }
+      lines.push(formatted);
+      remaining -= size;
+    }
+    if (omitted) lines.push(notice);
     return lines.join("\n") || "[No matching sources.]";
   }
   const command = operation === "getNode" ? "get-node" : operation;
-  const p = Bun.spawnSync([process.execPath, join(root, "src/cli.ts"), command, query, "--budget", "2048"], {
+  const p = Bun.spawnSync([process.execPath, join(root, "src/cli.ts"), command, query, "--budget", String(toolBudget)], {
     cwd: fixture.root,
     env: fixture.env,
     stdout: "pipe",

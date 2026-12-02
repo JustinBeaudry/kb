@@ -55,7 +55,7 @@ describe("parseQmdOutput", () => {
       { file: "qmd://kb/notes/Field Notes.md" }, { file: "qmd://kb/notes/Field Notes.md" },
       { file: "qmd://kb/b.md" }, { file: "qmd://kb/c.md" },
     ];
-    expect(parseQmdOutput(JSON.stringify(rows), "kb", 2)).toEqual(["wiki/notes/Field Notes.md", "wiki/b.md"]);
+    expect(parseQmdOutput(JSON.stringify(rows), ["kb"], 2)).toEqual(["wiki/notes/Field Notes.md", "wiki/b.md"]);
   });
 
   it("ignores foreign, malformed, absolute or escaping file identifiers and paths embedded in a snippet", () => {
@@ -63,17 +63,22 @@ describe("parseQmdOutput", () => {
       ...["qmd://kb-other/a.md", "../escape.md", "/root/wiki/a.md", "qmd://kb/../a.md",
         "qmd://kb//root/a.md", "qmd://kb/page.md#heading", "kb", "./a.md"].map((file) => ({ file })),
     ];
-    expect(parseQmdOutput(JSON.stringify(rows), "kb")).toEqual([]);
+    expect(parseQmdOutput(JSON.stringify(rows), ["kb"])).toEqual([]);
   });
 
   it("returns empty for missing, malformed or unstructured output", () => {
     for (const output of ["", "qmd://kb/a.md", "{}", "null"]) {
-      expect(parseQmdOutput(output, "kb")).toEqual([]);
+      expect(parseQmdOutput(output, ["kb"])).toEqual([]);
     }
   });
 });
 
 describe("parseQmdCollectionList", () => {
+  it("recognizes a spaced collection name in its matching QMD URI", () => {
+    expect(parseQmdCollectionList("Team Wiki (qmd://Team Wiki/)\n"))
+      .toEqual([{ name: "Team Wiki" }]);
+  });
+
   it("extracts names from the block format and skips the header and detail lines", () => {
     const output = [
       "Collections (3):",
@@ -218,6 +223,30 @@ esac`);
 }
 
 describe("qmdSearchHints", () => {
+  it("searches matching registrations with distinct masks and excludes other roots", async () => {
+    const shim = installFakeQmd(`
+case "$1 $2" in
+  "collection list") printf '%s\\n' 'a-partial (qmd://a-partial/)' '  Pattern:  alpha.md' 'Team Wiki (qmd://Team Wiki/)' '  Pattern:  beta.md' 'elsewhere (qmd://elsewhere/)' ;;
+  "collection show")
+    case "$4" in
+      a-partial|"Team Wiki") echo "Path: $FIXTURE_VAULT/wiki" ;;
+      elsewhere) echo "Path: $FIXTURE_VAULT" ;;
+    esac ;;
+  *)
+    partial=no; team=no
+    for arg in "$@"; do
+      case "$arg" in
+        --collection=a-partial) partial=yes ;;
+        "--collection=Team Wiki") team=yes ;;
+        --collection=*) exit 5 ;;
+      esac
+    done
+    [ "$partial $team" = "yes yes" ] || exit 6
+    echo '[{"file":"qmd://Team Wiki/beta.md"},{"file":"qmd://elsewhere/foreign.md"},{"file":"qmd://a-partial/alpha.md"},{"file":"qmd://Team Wiki/alpha.md"}]' ;;
+esac`);
+    expect(await runHints(shim)).toEqual(["wiki/beta.md", "wiki/alpha.md"]);
+  });
+
   it("parses hints from a fast fake qmd", async () => {
     const shim = installSearchQmd('echo \'[{"file":"qmd://kb/hit.md"}]\'');
     expect(await runHints(shim)).toEqual(["wiki/hit.md"]);
@@ -245,6 +274,18 @@ describe("qmdSearchHints", () => {
     const start = Date.now();
     expect(await runHints(shim)).toBeNull();
     expect(Date.now() - start).toBeLessThan(10_000);
+  });
+
+  it("still searches a verified root if a later collection inspection stalls", async () => {
+    const shim = installFakeQmd(`
+case "$1 $2" in
+  "collection list") printf '%s\\n' 'kb (qmd://kb/)' 'slow (qmd://slow/)' ;;
+  "collection show")
+    if [ "$4" = kb ]; then echo "Path: $FIXTURE_VAULT/wiki"; else exec sleep 30; fi ;;
+  "search --collection=kb") echo '[{"file":"qmd://kb/hit.md"}]' ;;
+  *) exit 1 ;;
+esac`);
+    expect(await runHints(shim)).toEqual(["wiki/hit.md"]);
   });
 
   it("returns null when qmd hangs past the deadline", async () => {

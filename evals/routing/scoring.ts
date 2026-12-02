@@ -33,12 +33,17 @@ export function sumReportedCounts(counts: (number | null | undefined)[]): number
   return total;
 }
 
+export function normalizeCitation(citation: string | undefined): string {
+  return citation?.trim().replace(/^\.\//, "") ?? "";
+}
+
 function cites(citation: string | undefined, reference: string): boolean {
-  const supplied = /^(?:\.\/)?([^:\s]+):(\d+)(?:-(\d+))?$/.exec(citation?.trim() ?? "");
+  const supplied = /^([^:\s]+):(\d+)(?:-(\d+))?$/.exec(normalizeCitation(citation));
   const [path, line] = reference.split(":");
   if (!supplied || supplied[1] !== path) return false;
   const start = Number(supplied[2]);
   const end = Number(supplied[3] ?? supplied[2]);
+  if (!Number.isSafeInteger(start) || !Number.isSafeInteger(end) || start < 1 || end < start) return false;
   return start <= Number(line) && Number(line) <= end && end - start <= 3;
 }
 

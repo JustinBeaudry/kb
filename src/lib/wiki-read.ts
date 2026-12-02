@@ -4,7 +4,7 @@ import {
   fstatSync,
   lstatSync,
   openSync,
-  readFileSync,
+  readSync,
   readdirSync,
   realpathSync,
 } from "node:fs";
@@ -43,18 +43,26 @@ export function walkWiki(
 // walkWiki and the read here: if the path was swapped to a symlink after
 // traversal, openSync rejects with ELOOP; if it was swapped to a non-regular
 // file, fstatSync on the open fd surfaces it before we read any bytes.
-export function readWikiFileNoFollow(path: string): string | null {
+export function readWikiFileNoFollow(path: string, maxBytes = MAX_FILE_BYTES): string | null {
   let fd: number;
   try {
-    fd = openSync(path, fsConstants.O_RDONLY | fsConstants.O_NOFOLLOW);
+    fd = openSync(path, fsConstants.O_RDONLY | fsConstants.O_NOFOLLOW | fsConstants.O_NONBLOCK);
   } catch {
     return null;
   }
   try {
     const st = fstatSync(fd);
     if (!st.isFile()) return null;
-    if (st.size > MAX_FILE_BYTES) return null;
-    return readFileSync(fd, "utf-8");
+    if (st.size > maxBytes) return null;
+    // Bound the actual read even when a writer grows the file after fstat.
+    const buffer = Buffer.alloc(st.size);
+    let offset = 0;
+    while (offset < buffer.length) {
+      const count = readSync(fd, buffer, offset, buffer.length - offset, offset);
+      if (count === 0) return null;
+      offset += count;
+    }
+    return fstatSync(fd).size === st.size ? buffer.toString("utf8") : null;
   } catch {
     return null;
   } finally {

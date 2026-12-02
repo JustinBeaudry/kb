@@ -1,7 +1,8 @@
 import { describe, it, expect, afterEach } from "bun:test";
 import { join } from "node:path";
 import { tmpdir } from "./fixtures/tmp";
-import { mkdirSync, writeFileSync, rmSync, existsSync, readFileSync } from "node:fs";
+import { mkdirSync, writeFileSync, rmSync, existsSync, readFileSync, symlinkSync } from "node:fs";
+import { MAX_FILE_BYTES } from "../src/lib/wiki-read";
 
 function makeVault(): string {
   const dir = join(tmpdir(), `kb-inject-modes-${Date.now()}-${Math.random().toString(36).slice(2)}`);
@@ -101,15 +102,18 @@ describe("inject hook — mode: lazy (pointer payload)", () => {
     expect(ctx).toMatch(/kb recall/);
   });
 
-  it("uses workspace files for current behavior and scopes native wiki reads", async () => {
+  it("uses checked CLI reads unless the selected wiki, host confinement and unlogged access are established", async () => {
     const vault = track(makeVault());
     const { output } = await runHook(vault, { KB_INJECT_MODE: "lazy" });
     const ctx: string = JSON.parse(output).hookSpecificOutput.additionalContext;
     expect(ctx).toMatch(/kb map/);
     expect(ctx).toMatch(/workspace files/i);
     expect(ctx).toMatch(/saved decisions/i);
-    expect(ctx).toMatch(/wiki\//);
-    expect(ctx).toMatch(/audit/i);
+    expect(ctx).toMatch(/know the selected vault's wiki\//i);
+    expect(ctx).toMatch(/host confines native reads and symlink targets to it/i);
+    expect(ctx).toMatch(/vault policy explicitly permits unlogged reads/i);
+    expect(ctx).toMatch(/otherwise use kb get or kb recall/i);
+    expect(ctx).not.toContain(vault);
   });
 
   it("advertises top-N index headings when index.md present", async () => {
@@ -117,6 +121,15 @@ describe("inject hook — mode: lazy (pointer payload)", () => {
     const { output } = await runHook(vault, { KB_INJECT_MODE: "lazy" });
     const ctx: string = JSON.parse(output).hookSpecificOutput.additionalContext;
     expect(ctx).toContain("Architecture");
+  });
+
+  it("omits topics when the index exceeds the curated file size limit", async () => {
+    const vault = track(makeVault());
+    writeFileSync(join(vault, "index.md"), "## Large index\n" + "x".repeat(MAX_FILE_BYTES));
+    const { output } = await runHook(vault, { KB_INJECT_MODE: "lazy" });
+    const ctx: string = JSON.parse(output).hookSpecificOutput.additionalContext;
+    expect(ctx).toContain("kb recall");
+    expect(ctx).not.toContain("Topics:");
   });
 
   it("produces a pointer payload with no categories when index.md missing", async () => {
@@ -150,6 +163,29 @@ describe("inject hook — mode: lazy (pointer payload)", () => {
 });
 
 describe("inject hook — default and explicit eager", () => {
+  for (const mode of ["lazy", "eager"]) {
+    it(`skips linked startup Markdown in ${mode} mode`, async () => {
+      const vault = track(makeVault());
+      writeFileSync(join(vault, "note.md"), "## Linked heading\n");
+      for (const file of ["index.md", "context.md"]) {
+        rmSync(join(vault, file));
+        symlinkSync("note.md", join(vault, file));
+      }
+      const { output, exitCode } = await runHook(vault, { KB_INJECT_MODE: mode });
+      const ctx: string = JSON.parse(output).hookSpecificOutput.additionalContext;
+      expect(exitCode).toBe(0);
+      expect(ctx).not.toContain("Linked heading");
+    });
+  }
+
+  it("loads a large regular working set when an explicit eager budget covers it", async () => {
+    const vault = track(makeVault());
+    const content = "x".repeat(MAX_FILE_BYTES + 1) + "\nEnd of working set";
+    writeFileSync(join(vault, "context.md"), content);
+    const { output } = await runHook(vault, { KB_INJECT_MODE: "eager", KB_BUDGET: String(content.length + 1024) });
+    const ctx: string = JSON.parse(output).hookSpecificOutput.additionalContext;
+    expect(ctx).toContain("End of working set");
+  });
   it("uses a lazy pointer when no mode is set", async () => {
     const vault = track(makeVault());
     const { exitCode, output } = await runHook(vault);

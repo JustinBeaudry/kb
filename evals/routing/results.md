@@ -1,6 +1,8 @@
 # KB context routing evaluation
 
-On December 2, 2026, the shorter entry instructions and deduplicated recall both reduced the amount of text a caller can receive. Two coding agents made the correct edit with either startup cue. The repeated local model trials did not establish a general improvement in tool choice or task success. The comparison used the published instructions at `0ee5173` as its baseline.
+On December 2, 2026, the shorter entry instructions and deduplicated recall both reduced the amount of text a caller can receive. Two coding agents made the correct edit with either startup cue. The repeated local model trials did not establish a general improvement in tool choice or task success.
+
+These measurements compare the published instructions at `0ee5173` with the first PR revision at `b518c6a`. Each model report records the tested cue (SHA-256 `c98af75d4bca52c411ad7d42273b158acbbe79d45b44df233e98c63a547d0f46`). Review subsequently tightened the cue's instructions for selecting the vault and checking its policy. The [synthetic evidence archive](evidence-2026-12-02.zip) contains the two model reports, coding-task inputs and edits, complete recall outputs, held-out prompts and replay instructions.
 
 ## Reading and retrieval costs
 
@@ -25,6 +27,8 @@ Two fresh Codex desktop agents received identical synthetic files, the same tool
 | Output | 989 | 715 |
 
 One run per cue on one task measures these two trajectories only. Tool turns and host cache reuse affect the totals.
+
+After review, a third fresh coding agent received the revised startup cue and an explicit requirement to audit every wiki read. It made the correct edit and cited all three settings. The selected vault recorded one map, two recalls and one page read. Its tool trace also included the previously installed 0.6.0 skill and query guide, so this exercise establishes compatibility with that host setup.
 
 ## Repeated model trials
 

@@ -20,12 +20,13 @@ export interface QmdCollection {
 export function parseQmdCollectionList(output: string): QmdCollection[] {
   const collections: QmdCollection[] = [];
   for (const line of output.split("\n")) {
-    const entry = /^([A-Za-z0-9_.-]+)\s+(.+)$/.exec(line);
-    if (!entry) continue;
-    const [, name, description] = entry;
-    if (name && description && (description.startsWith(`(qmd://${name}/)`) || isAbsolute(description))) {
-      collections.push({ name });
+    const block = /^([^\s/][^/]*?)\s+\(qmd:\/\/\1\/\)(?:\s+\[excluded\])?\s*$/u.exec(line);
+    if (block?.[1]) {
+      collections.push({ name: block[1] });
+      continue;
     }
+    const flat = /^([A-Za-z0-9_.-]+)\s+(.+)$/.exec(line);
+    if (flat?.[1] && flat[2] && isAbsolute(flat[2])) collections.push({ name: flat[1] });
   }
   return collections;
 }
@@ -87,39 +88,50 @@ async function runQmd(args: string[], deadline: number): Promise<string | null> 
 
 // The canonical root prevents a collection for another vault, or one covering
 // raw files and sessions as well as wiki pages, from receiving a search query.
-async function wikiCollection(vaultPath: string, deadline: number): Promise<string | null> {
-  if (!isQmdOnPath()) return null;
+async function wikiCollections(vaultPath: string, deadline: number, firstOnly = false): Promise<string[]> {
+  if (!isQmdOnPath()) return [];
   let wikiRoot: string;
   try {
     const wiki = join(vaultPath, "wiki");
     assertGenuineScopeDir(wiki, vaultPath);
     wikiRoot = realpathSync(wiki);
   } catch {
-    return null;
+    return [];
   }
   const listing = await runQmd(["collection", "list"], deadline);
-  if (listing === null) return null;
+  if (listing === null) return [];
+  const matches: string[] = [];
+  let discoveryDeadline = deadline;
   for (const { name } of parseQmdCollectionList(listing)) {
-    const details = await runQmd(["collection", "show", "--", name], deadline);
+    if (performance.now() >= discoveryDeadline) break;
+    const details = await runQmd(["collection", "show", "--", name], discoveryDeadline);
     if (!details) continue;
     const root = parseQmdCollectionShow(details);
     if (!root || !isAbsolute(root)) continue;
     try {
-      if (realpathSync(root) === wikiRoot) return name;
+      if (realpathSync(root) !== wikiRoot) continue;
     } catch {
       // The collection directory may have moved since it was registered.
+      continue;
+    }
+    matches.push(name);
+    if (firstOnly) break;
+    if (matches.length === 1) {
+      // Other registrations can cover different masks under this root. Give
+      // the search half the remaining time even if a later lookup stalls.
+      discoveryDeadline = (performance.now() + deadline) / 2;
     }
   }
-  return null;
+  return matches;
 }
 
 /** Whether the active vault’s wiki directory has its own QMD collection. */
 export async function isVaultRegistered(vaultPath: string): Promise<boolean> {
-  return (await wikiCollection(vaultPath, performance.now() + QMD_SEARCH_TIMEOUT_MS)) !== null;
+  return (await wikiCollections(vaultPath, performance.now() + QMD_SEARCH_TIMEOUT_MS, true)).length > 0;
 }
 
 /** Only structured file identifiers from the requested collection become hints. */
-export function parseQmdOutput(output: string, collection: string, topK = 5): string[] {
+export function parseQmdOutput(output: string, collections: readonly string[], topK = 5): string[] {
   let rows: unknown;
   try {
     rows = JSON.parse(output);
@@ -127,11 +139,13 @@ export function parseQmdOutput(output: string, collection: string, topK = 5): st
     return [];
   }
   if (!Array.isArray(rows)) return [];
-  const prefix = `qmd://${collection}/`;
+  const allowed = new Set(collections);
   const pages = new Set<string>();
   for (const row of rows) {
-    if (typeof row?.file !== "string" || !row.file.startsWith(prefix)) continue;
-    const id = `wiki/${row.file.slice(prefix.length)}`;
+    if (typeof row?.file !== "string") continue;
+    const file = /^qmd:\/\/([^/]+)\/(.+)$/.exec(row.file);
+    if (!file?.[1] || !allowed.has(file[1])) continue;
+    const id = `wiki/${file[2]}`;
     if (!id.endsWith(".md") || !isValidNodeId(id)) continue;
     pages.add(id);
     if (pages.size >= topK) break;
@@ -141,10 +155,11 @@ export function parseQmdOutput(output: string, collection: string, topK = 5): st
 
 export async function qmdSearchHints(vaultPath: string, query: string, topK = 5): Promise<string[] | null> {
   const deadline = performance.now() + QMD_SEARCH_TIMEOUT_MS;
-  const name = await wikiCollection(vaultPath, deadline);
-  if (!name) return null;
-  const output = await runQmd(["search", `--collection=${name}`, "-n", String(topK), "--json", "--", query], deadline);
-  return output === null ? null : parseQmdOutput(output, name, topK);
+  const names = await wikiCollections(vaultPath, deadline);
+  if (names.length === 0) return null;
+  const selectors = names.map(name => `--collection=${name}`);
+  const output = await runQmd(["search", ...selectors, "-n", String(topK), "--json", "--", query], deadline);
+  return output === null ? null : parseQmdOutput(output, names, topK);
 }
 
 export const QMD_INSTALL_HINT = `Optional ranked keyword search for a curated wiki:

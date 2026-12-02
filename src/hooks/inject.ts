@@ -167,7 +167,10 @@ async function main(): Promise<void> {
     if (mode === "off" || !process.env.KB_REMOTE_ENDPOINT || !process.env.KB_REMOTE_PROJECT) {
       emitEmptyOnce(eventName);
     } else if (mode === "lazy") {
-      const cue = "Use workspace files for current behavior. For saved decisions, query the configured remote KB project and cite its evidence.";
+      const cue = "Use workspace files for current behavior. For saved decisions, use kb remote search with " +
+        '--profile "$KB_REMOTE_PROFILE" --endpoint "$KB_REMOTE_ENDPOINT" --project "$KB_REMOTE_PROJECT" --query "<phrase>". ' +
+        'For a task handoff with KB_REMOTE_TASK set, add --task "$KB_REMOTE_TASK" --mode working. ' +
+        "Cite the evidence and report remote failures.";
       emitOnce(eventName, byteLength(cue) <= budget ? cue : "");
     } else {
       emitOnce(eventName, await remoteContext(remoteProfile, Math.floor(budget)));

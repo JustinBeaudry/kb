@@ -1,6 +1,6 @@
-import { existsSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { byteLength } from "../bytes";
+import { readWikiFileNoFollow } from "../wiki-read";
 
 const POINTER_BUDGET = 500;
 const MAX_CATEGORIES = 8;
@@ -22,25 +22,15 @@ export interface PointerInput {
   nudge?: string | null;
 }
 
-function readIndexSafely(indexPath: string): string {
-  try {
-    return readFileSync(indexPath, "utf-8");
-  } catch {
-    return "";
-  }
-}
-
 export function buildPointerPayload({ vaultPath, nudge }: PointerInput): string {
-  const indexPath = join(vaultPath, "index.md");
-  const categories: string[] = existsSync(indexPath)
-    ? extractCategories(readIndexSafely(indexPath))
-    : [];
+  const categories = extractCategories(readWikiFileNoFollow(join(vaultPath, "index.md")) ?? "");
 
   const header =
     "## KB Vault\n" +
-    "Use workspace files for current behavior. For saved decisions, use file search or a short read confined to the authorized wiki/. " +
-    "Use kb recall when scope or auditing requires the CLI. Use kb map for related headings. Cite source lines. " +
-    "Raw files and sessions require approved KB reads.";
+    "Use workspace files for current behavior. For saved decisions, search a literal or read a short passage only if " +
+    "you know the selected vault's wiki/, the host confines native reads and symlink targets to it, " +
+    "and vault policy explicitly permits unlogged reads. Otherwise use kb get or kb recall. " +
+    "Use kb map for related headings. Cite source lines. Raw/session reads need approval through KB.";
 
   // The nudge is reserved before topic fitting: topics shrink to make room so
   // the payload keeps the POINTER_BUDGET invariant.
