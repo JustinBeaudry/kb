@@ -57,7 +57,7 @@ func (m *archiveMemory) Delete(_ context.Context, k string) error { delete(m.dat
 func archiveHash(v []byte) string                                 { s := sha256.Sum256(v); return hex.EncodeToString(s[:]) }
 func archiveSetup(t *testing.T) (*BackupArchiveGateway, *archiveMemory, BackupArchiveConfig, domain.BackupManifest, string, string) {
 	t.Helper()
-	id, e := age.GenerateX25519Identity()
+	id, e := age.GenerateX25519Identity() //nolint:staticcheck // SA1019: X25519 matches the production backup key format.
 	require.NoError(t, e)
 	var key [32]byte
 	copy(key[:], bytes.Repeat([]byte{9}, 32))
@@ -136,7 +136,7 @@ func TestBackupArchiveRejectsCorruptionAndTruncation(t *testing.T) {
 func TestEncryptionKeyRotationPreservesPinnedEvidence(t *testing.T) {
 	a, s, c, m, data, system := archiveSetup(t)
 	require.NoError(t, a.Write(t.Context(), m, data, system))
-	next, e := age.GenerateX25519Identity()
+	next, e := age.GenerateX25519Identity() //nolint:staticcheck // SA1019: X25519 matches the production backup key format.
 	require.NoError(t, e)
 	c.Recipients = map[string]string{"new": next.Recipient().String()}
 	c.Identities["new"] = next.String()

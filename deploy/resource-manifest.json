@@ -80,7 +80,7 @@
     },
     "backups": {
       "independent_credentials": true,
-      "encryption": "age v1.3.2 X25519 plus authenticated manifest authority",
+      "encryption": "age v1.4.0 X25519 plus authenticated manifest authority",
       "retention_days": 30,
       "schedule_interval_hours": 20,
       "maximum_archive_bytes": 4294967296

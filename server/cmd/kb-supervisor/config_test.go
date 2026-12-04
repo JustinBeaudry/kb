@@ -20,7 +20,7 @@ func supervisorEnv(t *testing.T) (string, string) {
 	t.Helper()
 	root, e := filepath.EvalSymlinks(t.TempDir())
 	require.NoError(t, e)
-	identity, e := age.GenerateX25519Identity()
+	identity, e := age.GenerateX25519Identity() //nolint:staticcheck // SA1019: X25519 matches the production backup key format.
 	require.NoError(t, e)
 	ring := map[string]any{"authority_key_id": "manifest-1", "authority_keys": map[string]string{"manifest-1": base64.StdEncoding.EncodeToString(bytes.Repeat([]byte{7}, 32))}, "recipients": map[string]string{"age-1": identity.Recipient().String()}, "identities": map[string]string{"age-1": identity.String()}}
 	encoded, e := json.Marshal(ring)
