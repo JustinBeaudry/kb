@@ -70,6 +70,29 @@ jobs:
             exit 1
           fi
 
+      - name: Extract release notes from CHANGELOG.md
+        run: |
+          set -eu
+          version="${GITHUB_REF_NAME#v}"
+          awk -v v="$version" '
+            /^## \[/ { if (found) exit; if (index($0, "## [" v "]") == 1) { found = 1; next } }
+            found { print }
+          ' CHANGELOG.md > release-notes.md
+          if ! grep -q '[^[:space:]]' release-notes.md; then
+            echo "CHANGELOG.md has no entry for $version" >&2
+            exit 1
+          fi
+
+      - name: Build Chrome clipper
+        working-directory: integrations/chrome-clipper
+        run: |
+          set -eu
+          bun install --frozen-lockfile
+          bun run build
+          clipper="$(bun -e 'console.log(require("./manifest.json").version)')"
+          mkdir -p ../../dist/release
+          (cd dist && zip -qr "../../../dist/release/kb-web-clipper_${clipper}.zip" .)
+
       - name: Build binaries
         run: |
           set -eu
@@ -109,8 +132,12 @@ jobs:
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
+          {
+            echo
+            echo "SHA-256 checksums are in \`checksums.txt\`. Install the CLI with \`curl -fsSL https://raw.githubusercontent.com/${GITHUB_REPOSITORY}/main/install.sh | sh\`."
+            echo "Install the Chrome clipper from \`kb-web-clipper_*.zip\`: unzip it, then load the folder in \`chrome://extensions\` with **Load unpacked**."
+          } >> release-notes.md
           gh release create "$GITHUB_REF_NAME" \
             dist/release/* \
             --title "$GITHUB_REF_NAME" \
-            --generate-notes \
-            --notes "SHA-256 checksums are in \`checksums.txt\`. Install with \`curl -fsSL https://raw.githubusercontent.com/${GITHUB_REPOSITORY}/main/install.sh | sh\`."
+            --notes-file release-notes.md

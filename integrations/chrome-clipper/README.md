@@ -7,7 +7,11 @@ ingestion worker what information you want to keep.
 
 ## Install
 
-Use Chrome 116 or later. From the repository root, build the unpacked bundle.
+Use Chrome 116 or later. Each [kb release](https://github.com/JustinBeaudry/kb/releases)
+attaches a built clipper as `kb-web-clipper_<version>.zip`. Unzip it, then
+skip to loading it below.
+
+To build from source instead, run this from the repository root.
 
 ```sh
 cd integrations/chrome-clipper
@@ -16,8 +20,9 @@ bun run build
 ```
 
 Open `chrome://extensions`, enable **Developer mode**, and choose **Load
-unpacked**. Select the `integrations/chrome-clipper/dist` directory and pin
-the extension to the toolbar.
+unpacked**. Select the unzipped folder, or `integrations/chrome-clipper/dist`
+if you built it, and pin the extension to the toolbar. To update, replace the
+folder's contents and click the reload icon on the extension's card.
 
 ## Connect to KB
 
