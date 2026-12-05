@@ -81,7 +81,7 @@ func NewBackupArchive(store BackupBlobStore, source BackupSourceObjects, c Backu
 		if !backupSafeID(id) {
 			return nil, domain.ErrInvalidInput
 		}
-		v, e := age.ParseX25519Recipient(c.Recipients[id])
+		v, e := age.ParseX25519Recipient(c.Recipients[id]) //nolint:staticcheck // SA1019: backups use X25519 recipients until their keys migrate to age hybrid keys.
 		if e != nil {
 			return nil, domain.ErrInvalidInput
 		}

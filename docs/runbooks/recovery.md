@@ -41,7 +41,7 @@ independent deletion journal, captures the exact paged artifact inventory
 waits for the Neo4j process group. Both `neo4j` and `system` are dumped using
 the pinned local Community tools.
 
-The age v1.3.2 encrypted tar contains both dumps, the exact manifest and every
+The age v1.4.0 encrypted tar contains both dumps, the exact manifest and every
 available nondeleted evidence generation. Per-role byte counts and SHA256
 digests are checked. A separate HMAC-authorized completion envelope binds the
 namespace, backup ID, age key IDs and entire ciphertext digest/length; the

@@ -100,7 +100,7 @@ func runtimeComponentObjects(t *testing.T) (map[string]*gateway.S3, *gateway.S3D
 }
 func runtimeComponentArchive(t *testing.T, store *gateway.S3BackupStore, objects *gateway.S3) (*gateway.BackupArchiveGateway, gateway.BackupArchiveConfig) {
 	t.Helper()
-	identity, err := age.GenerateX25519Identity()
+	identity, err := age.GenerateX25519Identity() //nolint:staticcheck // SA1019: X25519 matches the production backup key format.
 	require.NoError(t, err)
 	root, err := filepath.EvalSymlinks(t.TempDir())
 	require.NoError(t, err)
@@ -276,7 +276,7 @@ func TestRuntimeSnapshotRealGraphEvidenceAndRecoveryAuthority(t *testing.T) {
 	require.NoError(t, restored.InvalidateRestoredClients(t.Context(), "runtime-restore-two"))
 	_, err = identity.Authenticate(t.Context(), renewed.Bearer)
 	require.ErrorIs(t, err, domain.ErrUnauthorized)
-	replacement, err := age.GenerateX25519Identity()
+	replacement, err := age.GenerateX25519Identity() //nolint:staticcheck // SA1019: X25519 matches the production backup key format.
 	require.NoError(t, err)
 	archiveConfig.Recipients = map[string]string{"archive-new": replacement.Recipient().String()}
 	archiveConfig.Identities = map[string]string{"archive-new": replacement.String()}
