@@ -16,11 +16,25 @@
   <main>
     <p id="status" class="status" role="status" aria-live="polite">Checking connection…</p>
     <section id="connection" hidden aria-label="Connect to KB">
+      <p class="intro">KB is self-hosted memory for your AI tools. This clipper saves pages to your KB server for an agent to turn into findings.
+        <a href="https://justinbeaudry.com/kb/" target="_blank" rel="noopener noreferrer">What is KB?</a>
+        <a href="https://justinbeaudry.com/kb/#clipper" target="_blank" rel="noopener noreferrer">About the clipper</a>
+      </p>
       <form id="connect">
         <label for="origin">Remote KB origin</label>
         <input id="origin" type="url" placeholder="https://kb.example.com" spellcheck="false" autocomplete="url" required>
         <button class="primary" id="sign-in" type="submit">Sign in with OAuth</button>
       </form>
+      <ol class="steps" aria-label="How sign-in works">
+        <li>Enter your KB server's address, for example <code>https://kb.example.com</code>, and click <strong>Sign in with OAuth</strong>.</li>
+        <li>Allow Chrome to access that address.</li>
+        <li>The approval page shows a <code>kb-admin oauth-approve</code> command with your code. Replace <code>PROJECT</code> with the project to clip into, then run it on your KB host.</li>
+        <li>Once you approve, the sign-in window closes. Open the clipper again to start clipping.</li>
+      </ol>
+      <p class="help">
+        <a href="https://github.com/JustinBeaudry/kb/tree/main/integrations/chrome-clipper#connect-to-kb" target="_blank" rel="noopener noreferrer">Full setup guide</a>
+        <a href="https://github.com/JustinBeaudry/kb#deploy-on-railway" target="_blank" rel="noopener noreferrer">No KB server yet? Deploy one</a>
+      </p>
       <details id="bearer-mode">
         <summary>Use enrolled bearer token</summary>
         <form id="connect-with-bearer">

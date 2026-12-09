@@ -80,7 +80,8 @@ export class CollectorAuth {
 
   private exclusive<T>(work: () => Promise<T>): Promise<T> {
     if (typeof navigator !== "undefined" && navigator.locks) {
-      return navigator.locks.request("kb-clipper-oauth-refresh", work);
+      // lib.dom types this as Promise<Promise<T>>; then() flattens the type the runtime already flattens.
+      return navigator.locks.request("kb-clipper-oauth-refresh", work).then((result) => result);
     }
     const next = this.fallbackLock.then(work, work);
     this.fallbackLock = next.catch(() => {});

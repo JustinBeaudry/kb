@@ -184,3 +184,56 @@ test("reenables both sign-in buttons if staging requires reauthentication after 
     popup.release();
   }
 }, 10_000);
+
+test("the sign-in screen explains what KB is and how to enroll, with links that open in a new tab", async () => {
+  const popup = await mountPopup("disconnected");
+  try {
+    const connection = document.querySelector<HTMLElement>("#connection")!;
+    await waitForPopup(() => !connection.hidden);
+    const links = new Map([...connection.querySelectorAll<HTMLAnchorElement>("a")].map((link) => [link.getAttribute("href"), link]));
+    for (const href of [
+      "https://justinbeaudry.com/kb/",
+      "https://justinbeaudry.com/kb/#clipper",
+      "https://github.com/JustinBeaudry/kb#deploy-on-railway",
+      "https://github.com/JustinBeaudry/kb/tree/main/integrations/chrome-clipper#connect-to-kb",
+    ]) {
+      const link = links.get(href);
+      expect(link, href).toBeDefined();
+      expect(link!.target).toBe("_blank");
+      expect(link!.rel).toContain("noopener");
+    }
+    const steps = [...connection.querySelectorAll("ol li")].map((step) => step.textContent);
+    expect(steps).toHaveLength(4);
+    expect(steps[2]).toContain("kb-admin oauth-approve");
+  } finally {
+    popup.release();
+  }
+});
+
+test("while waiting for approval the status says to run the kb-admin command on the KB host", async () => {
+  const popup = await mountPopup("connecting");
+  try {
+    const status = document.querySelector<HTMLElement>("#status")!;
+    await waitForPopup(() => status.textContent!.includes("kb-admin"));
+    expect(status.textContent).toContain("KB host");
+  } finally {
+    popup.release();
+  }
+});
+
+test("starting OAuth sign-in tells the user to run the kb-admin command with their project", async () => {
+  const popup = await mountPopup("disconnected");
+  try {
+    const status = document.querySelector<HTMLElement>("#status")!;
+    const seen: string[] = [];
+    new window.MutationObserver((records) => {
+      for (const record of records) for (const node of record.addedNodes) seen.push(node.textContent ?? "");
+    }).observe(status, { childList: true });
+    document.querySelector<HTMLInputElement>("#origin")!.value = origin;
+    document.querySelector<HTMLFormElement>("#connect")!.requestSubmit();
+    await waitForPopup(() => popup.messages.some((message) => message.type === "connect"));
+    expect(seen.some((text) => text.includes("kb-admin") && text.includes("PROJECT"))).toBe(true);
+  } finally {
+    popup.release();
+  }
+});
