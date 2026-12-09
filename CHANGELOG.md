@@ -8,6 +8,16 @@ taken from its entry here.
 
 ## [Unreleased]
 
+### Changed
+
+- **Chrome web clipper 0.1.4.** The sign-in screen now says what KB is and
+  links to the KB homepage, the clipper's page, the setup guide and the
+  Railway deploy guide. It lists the four sign-in steps, and while it waits
+  for approval it tells you to run the `kb-admin` command from the approval
+  page on your KB host. The clipper README now covers enrollment step by
+  step, including running `kb-admin` on Railway's graph service and what to
+  do when sign-in fails.
+
 ## [0.8.0] - 2026-12-04
 
 The first release published to GitHub Releases. It covers everything since

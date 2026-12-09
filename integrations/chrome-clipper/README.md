@@ -26,21 +26,78 @@ folder's contents and click the reload icon on the extension's card.
 
 ## Connect to KB
 
-Enter your remote KB HTTPS origin and click **Sign in with OAuth**. Chrome
-asks for access to that origin. On the KB host, review the pending request
-and approve the code and project shown in the browser.
+[KB](https://justinbeaudry.com/kb/) is self-hosted memory for your AI tools.
+The clipper sends pages to your own KB server, so you need one running
+before you sign in. If you don't have one, [deploy KB on
+Railway](../../README.md#deploy-on-railway).
+
+Signing in creates an OAuth grant that lets the clipper read the capture
+policy and server status, and stage clips in the projects you approve. You
+approve the grant on the KB host, so you need shell access to it.
+
+1. Open the clipper and enter your KB server's HTTPS origin, for example
+   `https://kb.example.com`. Click **Sign in with OAuth**.
+2. Chrome asks for access to that origin. Allow it.
+3. A KB approval page opens. It shows the address it will return to, the
+   capabilities requested, an eight-character approval code, and the
+   command to approve it. Check that you started this request.
+4. On the KB host, run the command from the page. The clipper doesn't ask
+   for a project, so replace `PROJECT` with the project to clip into, or
+   several separated by commas:
+
+   ```sh
+   kb-admin oauth-approve --code CODE --project PROJECT \
+     --capabilities policy:read,status:read,artifacts:write --ttl 720h
+   ```
+
+   To see every pending request first, run `kb-admin oauth-requests`. It
+   prints JSON with each request's code, return host and requested scope. To
+   refuse one, run `kb-admin oauth-deny --code CODE`. A request expires
+   after 10 minutes.
+5. Within a few seconds, the sign-in window closes and the clipper is
+   signed in. Open it from the toolbar to start clipping. The grant lasts
+   `--ttl`: 30 days (`720h`) by default and `2160h` (90 days) at most.
+
+The project also needs an active capture policy. Check it with
+`kb-admin policy` and set it with `kb-admin policy-update`. See
+[credentials](../../docs/runbooks/credentials.md#approving-an-app-over-oauth)
+for more on OAuth grants.
+
+### Run kb-admin on Railway
+
+On a Railway deployment, `kb-admin` runs on the **graph** service, not the
+api. Link the Railway CLI to your KB project with `railway link`, then run
+each command over SSH. Run `kb-admin` directly, not through
+`kb-runtime-entrypoint`; it switches to the runtime user by itself:
 
 ```sh
-kb-admin oauth-approve --code CODE --project PROJECT \
-  --capabilities policy:read,status:read,artifacts:write
+railway ssh --service graph -- kb-admin oauth-requests
+railway ssh --service graph -- kb-admin oauth-approve --code CODE \
+  --project PROJECT --capabilities policy:read,status:read,artifacts:write
 ```
 
-The project needs an active capture policy. Inspect it with `kb-admin policy`
-and configure it with `kb-admin policy-update` if needed.
+On any other host, run `kb-admin` where the graph service runs. See
+[deployment](../../docs/runbooks/deployment.md) for details.
+
+### If sign-in fails
+
+| The clipper says | What to do |
+|------------------|------------|
+| Allow access to this KB origin | Click **Sign in with OAuth** again and allow Chrome's permission prompt. |
+| Approve a collector grant with policy:read, status:read, and artifacts:write | The grant is missing a capability. Sign in again and approve all three capabilities. |
+| Ask the KB owner to approve at least one project | Sign in again and pass `--project` when you approve. |
+| Ask the KB owner to initialize capture policy | Create one with `kb-admin policy-update`. |
+| Could not reach KB | Check the origin, and check that `https://YOUR-ORIGIN/readyz` returns 200. |
+
+If the approval page expired before you approved it, click **Sign in with
+OAuth** again to get a new code.
+
+### Local development
 
 For a development server on `127.0.0.1` or `[::1]`, the connection form can
-also accept an enrolled collector bearer. Use the minimum project grant and
-keep credentials out of the repository and command line.
+also accept an enrolled collector bearer under **Use enrolled bearer token**.
+Use the minimum project grant and keep credentials out of the repository and
+command line.
 
 ## Capture and process
 

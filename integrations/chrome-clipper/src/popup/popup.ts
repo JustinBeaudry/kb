@@ -63,6 +63,8 @@ const instructions: Record<string, string> = {
   unavailable: "KB is unavailable. Try again when the connection is restored.",
 };
 
+const AWAITING_APPROVAL = "On your KB host, run the kb-admin command shown on the approval page, with PROJECT replaced by the project to clip into.";
+
 let draft: ClipDraft | undefined;
 let submitting = false;
 let completedRevision: number | undefined;
@@ -189,7 +191,7 @@ async function refreshConnection(): Promise<void> {
     }
     if (state.origin) ui.origin.value = state.origin;
     if (waiting) {
-      showStatus("Approve the collector grant in the sign-in window.");
+      showStatus(AWAITING_APPROVAL);
       connectionPoll = window.setTimeout(() => void refreshConnection(), 1_000);
     } else if (state.code) showError(state.code);
     else showStatus("");
@@ -211,7 +213,7 @@ async function connect(useBearer: boolean): Promise<void> {
   connectionAttempt = true;
   try {
     if (!await chrome.permissions.request({ origins: [hostPermission(origin)] })) throw new ClipperError("permission_required");
-    showStatus(useBearer ? "Checking the collector grant…" : "Approve the collector grant in the sign-in window.");
+    showStatus(useBearer ? "Checking the collector grant…" : AWAITING_APPROVAL);
     await send<ConnectionView>({ type: "connect", origin, bearer });
     if (useBearer) ui.bearer.value = "";
     await refreshConnection();

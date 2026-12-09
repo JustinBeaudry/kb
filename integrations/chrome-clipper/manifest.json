@@ -1,7 +1,7 @@
 {
   "manifest_version": 3,
   "name": "KB Web Clipper",
-  "version": "0.1.3",
+  "version": "0.1.4",
   "description": "Save a web article or selection to remote KB as Markdown.",
   "minimum_chrome_version": "116",
   "permissions": [

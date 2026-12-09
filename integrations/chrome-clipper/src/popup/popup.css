@@ -68,6 +68,13 @@ button.primary:not(:disabled):hover { background: var(--accent); filter: brightn
 .mode { display: flex; flex: none; }
 .mode button:first-child { border-radius: 5px 0 0 5px; }
 .mode button + button { border-radius: 0 5px 5px 0; border-left: 0; }
+.intro { margin: 0 0 10px; line-height: 1.45; }
+.intro a, .help a { margin-right: 10px; white-space: nowrap; color: var(--accent); font-weight: 650; }
+.intro a::after, .help a::after { content: " \2197"; }
+.steps code { font-family: ui-monospace, monospace; font-size: .92em; overflow-wrap: anywhere; }
+.steps { margin: 10px 0 6px; padding-left: 20px; color: var(--muted); line-height: 1.45; }
+.steps li + li { margin-top: 3px; }
+.help { margin: 0; }
 details { margin-top: 8px; }
 details :not(summary) { margin-top: 6px; }
 summary { cursor: pointer; }
