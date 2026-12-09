@@ -1,6 +1,6 @@
 {
   "name": "@beaudry/kb",
-  "version": "0.8.0",
+  "version": "0.8.1",
   "private": true,
   "type": "module",
   "description": "A portable Markdown knowledge base for agents with shell and file access",

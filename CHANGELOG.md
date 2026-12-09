@@ -8,6 +8,10 @@ taken from its entry here.
 
 ## [Unreleased]
 
+## [0.8.1] - 2026-12-09
+
+A patch release that ships Chrome web clipper 0.1.4.
+
 ### Changed
 
 - **Chrome web clipper 0.1.4.** The sign-in screen now says what KB is and
@@ -122,6 +126,7 @@ The first release published to GitHub Releases. It covers everything since
 
 Last release published to npm.
 
-[Unreleased]: https://github.com/JustinBeaudry/kb/compare/0.8.0...HEAD
+[Unreleased]: https://github.com/JustinBeaudry/kb/compare/0.8.1...HEAD
+[0.8.1]: https://github.com/JustinBeaudry/kb/compare/0.8.0...0.8.1
 [0.8.0]: https://github.com/JustinBeaudry/kb/compare/0.6.1...0.8.0
 [0.6.1]: https://github.com/JustinBeaudry/kb/releases/tag/0.6.1
